@@ -173,8 +173,11 @@ func slotIndicesToKeep(frames: [CGRect], hasNoRole: [Bool]) -> [Int] {
 
 /// Whether a status item's window has a real on-screen position yet.
 /// While the menu bar is still laying out, frames can be empty or off every screen.
-func isPlaced(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+/// `isOnScreen` is the window list's flag, when it is known: beside a notch, an item can
+/// keep a frame inside the screen while it sits behind the notch, and is not on screen.
+func isPlaced(_ frame: CGRect, on screens: [CGRect], isOnScreen: Bool? = nil) -> Bool {
     guard frame.width > 0, frame.height > 0 else { return false }
+    if isOnScreen == false { return false }
     return screens.contains { $0.contains(frame) }
 }
 
