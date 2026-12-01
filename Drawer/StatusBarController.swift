@@ -432,10 +432,17 @@ final class StatusBarController: NSObject {
     }
 
     /// Called just before the handle is hidden, while the menu bar still has its position.
-    private static func backUpHandlePosition() {
+    private func backUpHandlePosition() {
         let defaults = UserDefaults.standard
-        guard let position = defaults.object(forKey: handlePositionKey) as? Double else { return }
-        defaults.set(position, forKey: handleBackupKey)
+        var position = defaults.object(forKey: Self.handlePositionKey) as? Double
+        // The menu bar only saves a position after someone drags the item, so work it
+        // out from where the handle is now (recording it doesn't move the handle).
+        if position == nil, let window = handleItem.button?.window, let screen = window.screen {
+            position = preferredPosition(itemMaxX: window.frame.maxX, screenMaxX: screen.frame.maxX)
+            defaults.set(position, forKey: Self.handlePositionKey)
+        }
+        guard let position else { return }
+        defaults.set(position, forKey: Self.handleBackupKey)
     }
 
     /// Positions only order correctly against other saved positions, so make sure the
@@ -497,7 +504,7 @@ final class StatusBarController: NSObject {
         switch state {
         case .closed:
             refreshRestriction()
-            Self.backUpHandlePosition()
+            backUpHandlePosition()
             handleItem.isVisible = false
             startWatchingClock()
         case .open:
