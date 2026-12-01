@@ -515,7 +515,7 @@ final class StatusBarController: NSObject {
     private func applyAllowlist(_ state: DrawerState) {
         switch state {
         case .closed:
-            refreshRestriction()
+            refreshRestriction(causedByUserChange: true)
             backUpHandlePosition()
             handleItem.isVisible = false
             startWatchingClock()
@@ -534,7 +534,9 @@ final class StatusBarController: NSObject {
     /// Replaces the assertion with one allowing every running app but the drawer's.
     /// The newest assertion wins at once, so the old one is only dropped once the new one
     /// is active: the drawer's icons never flash back.
-    private func refreshRestriction() {
+    /// `causedByUserChange` is true only for the refresh that a close itself starts; a
+    /// refresh that happens later, in the background, never explains a failure with a menu.
+    private func refreshRestriction(causedByUserChange: Bool = false) {
         // While Notification Center is passed through, the allowlist stays released;
         // it comes back when Notification Center closes.
         guard allowlistMenuBar, state == .closed, passThrough == .idle else { return }
@@ -546,14 +548,18 @@ final class StatusBarController: NSObject {
             guard let self else { return }
             if let error {
                 Self.log.error("Couldn't hide the drawer's icons: \(error.localizedDescription, privacy: .public); reopening")
-                self.reopenAfterFailedClose()
+                // Don't leave the old assertion hiding icons while the drawer shows open.
+                if let previous { DRMenuBarRestriction.invalidate(previous) }
+                self.reopenAfterFailedClose(causedByUserChange: causedByUserChange)
                 return
             }
             if let previous { DRMenuBarRestriction.invalidate(previous) }
         }
         guard let token else {
             Self.log.error("The menu bar allowlist is unavailable; reopening")
-            reopenAfterFailedClose()
+            if let previous { DRMenuBarRestriction.invalidate(previous) }
+            restriction = nil
+            reopenAfterFailedClose(causedByUserChange: causedByUserChange)
             return
         }
         restriction = token
@@ -666,9 +672,9 @@ final class StatusBarController: NSObject {
         }
     }
 
-    private func reopenAfterFailedClose() {
+    private func reopenAfterFailedClose(causedByUserChange: Bool) {
         guard state == .closed else { return }
-        let explain = lastChangeWasUserInitiated
+        let explain = shouldExplainReopen(lastChangeWasUserInitiated: lastChangeWasUserInitiated, causedByUserChange: causedByUserChange)
         setState(.open, userInitiated: false)
         if explain {
             Self.log.notice("Explaining the reopen to the user")
