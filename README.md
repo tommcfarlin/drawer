@@ -2,7 +2,7 @@
 
 **Throw your menu bar icons into a drawer. Pull them out when you need them.**
 
-A tiny macOS menu bar app that hides your menu bar icons with one click and brings them back with another. There are no preferences. On macOS 27, Drawer asks once for Accessibility access; on macOS 26 it needs no permissions at all.
+A tiny macOS menu bar app that hides your menu bar icons with one click and brings them back with another. There is one setting: whether the icon bounces. On macOS 27, Drawer asks once for Accessibility access; on macOS 26 it needs no permissions at all.
 
 ## Download
 
@@ -60,6 +60,7 @@ Before you start, read [Good to know](#good-to-know): on macOS 26, closing the d
 Right-click (or Control-click) `[`, `]`, or the archive box for:
 
 - **Close Drawer** / **Open Drawer**
+- **Turn Off Animations** (a checkmark means the icon no longer bounces; off by default, and Drawer never bounces when macOS Reduce Motion is on)
 - **How to Use Drawer…** (opens this page)
 - **About Drawer**
 - **Quit Drawer**

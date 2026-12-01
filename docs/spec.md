@@ -196,7 +196,7 @@ Opening and closing are instant; the motion is a quick bounce on Drawer's own ic
 - **Close:** the archive box bounces with SF Symbols' native `.bounce` effect (`NSImageView.addSymbolEffect`).
 - **Open:** `]` bounces with a Core Animation scale keyframe (`bounceScales` 1 → 0.82 → 1.1 → 1 over `bounceDuration`, 0.35 s), since SF Symbols has no bracket and symbol effects only work on symbol images.
 - For the bounce, the button's image is swapped for a clear placeholder of the same size plus an `NSImageView` overlay, then restored. Clearing the image instead would shrink the item to the menu bar's 16pt minimum and shift its neighbors.
-- Only for user-initiated changes, and skipped when Reduce Motion is on. Launch restores and safety-net reopens don't bounce.
+- Only for user-initiated changes, and skipped when Reduce Motion is on or the user chose Turn Off Animations (`shouldAnimate(reduceMotion:userDisabled:)`; saved as `DrawerAnimationsOff`, off by default). Launch restores and safety-net reopens don't bounce.
 
 ### Reopening from outside
 
@@ -230,6 +230,8 @@ The menu is built each time it opens (`makeMenu(notice:)`), so its first item re
 | *(optional)* notice | Dimmed and disabled; explains a refused or failed close |
 | — | separator (only after a notice) |
 | Close Drawer / Open Drawer | `state.menuActionTitle`; same as a left-click, including the refusal notice |
+| — | separator |
+| Turn Off Animations | Toggles `DrawerAnimationsOff` in `UserDefaults`; checkmark shows the current choice |
 | — | separator |
 | How to Use Drawer… | Opens `https://github.com/tommcfarlin/drawer#setup` |
 | About Drawer | `NSApp.activate()` then `orderFrontStandardAboutPanel(options:)` |
@@ -392,13 +394,13 @@ Manual QA checklist:
 - No hover highlight or empty space appears next to `]` while open.
 - Quit and relaunch in each state; the state is restored.
 - Drag `[` to the right of `]`; closing is refused with a beep.
-- Right-click or Control-click any of the three items: Close/Open Drawer, How to Use Drawer…, About Drawer, Quit Drawer. About shows 🗄️, the tagline, and working links.
+- Right-click or Control-click any of the three items: Close/Open Drawer, Turn Off Animations (checkable), How to Use Drawer…, About Drawer, Quit Drawer. About shows 🗄️, the tagline, and working links.
 - Drag `[` right of `]` and click: beep plus the explanation menu.
 - Hover each item: the tooltip matches what a click will do.
 - With the drawer closed, open Drawer again: the drawer opens.
 - VoiceOver: distinct labels, VO-Space toggles, VO-Command-Space → Show Menu.
 - On a 1x display the brackets look as crisp as neighboring SF Symbols.
-- Closing: the archive box bounces. Opening: `]` bounces. Neither shifts neighboring icons; with Reduce Motion on, neither bounces.
+- Closing: the archive box bounces. Opening: `]` bounces. Neither shifts neighboring icons; with Reduce Motion on or Turn Off Animations checked, neither bounces.
 - Light and dark menu bar, and a tinted/transparent menu bar: `[`, `]`, and the archive box stay legible and match neighboring icons.
 - Intel and Apple silicon builds run.
 

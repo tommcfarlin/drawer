@@ -114,6 +114,12 @@ func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
 
 // MARK: - Bounce
 
+/// Whether the icon bounces. It never does when macOS Reduce Motion is on, and it does
+/// not when the user turned Drawer's animations off.
+func shouldAnimate(reduceMotion: Bool, userDisabled: Bool) -> Bool {
+    !reduceMotion && !userDisabled
+}
+
 /// How long the drawer icon's bounce lasts after opening or closing.
 let bounceDuration: TimeInterval = 0.35
 
