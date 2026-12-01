@@ -302,6 +302,16 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertEqual(clickAction(eventType: .keyDown, modifiers: []), .toggle)
     }
 
+    // MARK: - isPlaced
+
+    func testFrameInsideScreenButNotOnScreenIsNotPlaced() {
+        let screen = CGRect(x: -1512, y: 0, width: 1512, height: 982)
+        let frame = CGRect(x: -900, y: 0, width: 23, height: 24)
+        XCTAssertTrue(isPlaced(frame, on: [screen]))
+        XCTAssertTrue(isPlaced(frame, on: [screen], isOnScreen: true))
+        XCTAssertFalse(isPlaced(frame, on: [screen], isOnScreen: false))
+    }
+
     // MARK: - isNoOp
 
     func testUserRequestForCurrentStateIsNoOp() {

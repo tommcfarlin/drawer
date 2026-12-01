@@ -54,4 +54,15 @@ enum MenuBarWindows {
             return NotchedDisplay(screenMaxX: screen.frame.maxX, windows: items)
         }
     }
+
+    /// Whether the status item window at `frame` is on screen, according to the window
+    /// list. Nil when no notched display has a window there (no notch, or not found).
+    static func isOnScreen(itemAt frame: CGRect) -> Bool? {
+        for display in notchedDisplays() {
+            if let match = display.windows.first(where: { abs($0.minX - frame.minX) < 1 && abs($0.width - frame.width) < 1 }) {
+                return match.isOnScreen
+            }
+        }
+        return nil
+    }
 }

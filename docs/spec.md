@@ -159,7 +159,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `preferredPosition(itemMaxX:screenMaxX:)` | `screenMaxX - itemMaxX` |
 | `frontPreferredPosition(wallPosition:)` | `wallPosition - 1` |
 | `canClose(handleMinX:wallMinX:)` | `true` only if both are known and the handle is strictly left of the wall |
-| `isPlaced(_:on:)` | `true` if the frame has size and sits entirely inside one of the screens |
+| `isPlaced(_:on:isOnScreen:)` | `true` if the frame has size and sits entirely inside one of the screens, and the window list (when known) does not say it is off screen. Beside a notch, an item behind the notch keeps an in-screen frame; the closed-drawer safety net uses the flag from `MenuBarWindows.isOnScreen(itemAt:)` to reopen the drawer |
 | `restoredState(from:)` | Saved raw value, or `.open` if it's missing or unrecognized |
 | `usesMenuBarAllowlist(majorVersion:)` | `true` from macOS 27 |
 | `struct MenuBarSlot` | A slot's `minX` and `width` from the Accessibility tree |

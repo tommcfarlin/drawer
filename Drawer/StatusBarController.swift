@@ -544,7 +544,8 @@ final class StatusBarController: NSObject {
             guard let self, self.state == .closed else { return }
             let screens = NSScreen.screens.map(\.frame)
             let frame = self.frontItem.button?.window?.frame
-            let placed = frame.map { isPlaced($0, on: screens) } ?? false
+            // Beside a notch, a hidden item keeps a frame inside the screen; ask the window list.
+            let placed = frame.map { isPlaced($0, on: screens, isOnScreen: MenuBarWindows.isOnScreen(itemAt: $0)) } ?? false
             guard placed else {
                 Self.log.error("The closed drawer didn't appear on screen (front frame \(frame.map { NSStringFromRect($0) } ?? "none", privacy: .public)); reopening")
                 let explain = self.lastChangeWasUserInitiated
