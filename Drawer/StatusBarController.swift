@@ -47,6 +47,9 @@ final class StatusBarController: NSObject {
     private(set) var state: DrawerState = .open
     /// Explanations are only shown for changes the user asked for, never at launch.
     private var lastChangeWasUserInitiated = false
+    /// Counts state changes, so a menu bar read that finishes late can tell it is stale.
+    private var changeGeneration = 0
+    private var closeReadInFlight = false
     /// Why the last close was refused, for the menu that explains it.
     private var refusalNotice: String?
 
@@ -166,11 +169,10 @@ final class StatusBarController: NSObject {
         var previous: [CGRect]?
         var attempts = 0
 
+        let startGeneration = changeGeneration
+
         func check() {
             attempts += 1
-            let screens = NSScreen.screens.map(\.frame)
-            let frames: [CGRect]
-            let placed: Bool
             if allowlistMenuBar {
                 // AppKit's frames are unreliable here; the Accessibility tree isn't. Without
                 // permission there's nothing to wait for: the drawer can only open.
@@ -178,7 +180,26 @@ final class StatusBarController: NSObject {
                     setState(.open, userInitiated: false)
                     return
                 }
-                let display = MenuBarLayout.displays().first { $0.slot(for: wallItem) != nil }
+                // The read can take seconds, so it runs off the main thread.
+                Self.accessibilityQueue.async {
+                    let displays = MenuBarLayout.displays()
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { evaluate(displays) }
+                    }
+                }
+            } else {
+                evaluate(nil)
+            }
+        }
+
+        func evaluate(_ displays: [MenuBarLayout.Display]?) {
+            // Someone already opened or closed the drawer while Drawer was waiting.
+            guard changeGeneration == startGeneration else { return }
+            let screens = NSScreen.screens.map(\.frame)
+            let frames: [CGRect]
+            let placed: Bool
+            if let displays {
+                let display = displays.first { $0.slot(for: wallItem) != nil }
                 let slots = items.compactMap { display?.slot(for: $0) }
                 frames = slots.map { CGRect(x: $0.minX, y: 0, width: $0.width, height: 1) }
                 placed = frames.count == items.count
@@ -188,8 +209,10 @@ final class StatusBarController: NSObject {
             }
 
             if placed, frames == previous {
-                setState(saved, userInitiated: false)
-                if state != saved { apply(state) }
+                setState(saved, userInitiated: false) { [weak self] changed in
+                    // A refused close still has to put the menu bar in the open state.
+                    if !changed, let self { self.apply(self.state) }
+                }
                 return
             }
             guard attempts < Self.restoreMaxAttempts else {
@@ -205,32 +228,68 @@ final class StatusBarController: NSObject {
         check()
     }
 
-    /// Returns whether the change happened. Closing is refused if the handle isn't
-    /// left of the wall.
+    /// Returns whether the change happened (or, on macOS 27, whether a close is under way).
+    /// Closing is refused if the handle isn't left of the wall. On macOS 27 a close reads
+    /// the menu bar through Accessibility, which can take seconds, so that read runs off
+    /// the main thread and `completion` reports the final result; opening never reads it.
     @discardableResult
-    func setState(_ newState: DrawerState, userInitiated: Bool = true) -> Bool {
-        guard !isNoOp(current: state, requested: newState, userInitiated: userInitiated) else { return true }
-        if newState == .closed, allowlistMenuBar {
-            // Closing needs the allowlist, and Accessibility to see what's in the drawer.
-            guard DRMenuBarRestriction.isAvailable() else {
-                Self.log.error("Refused to close: the menu bar allowlist isn't available")
-                refusalNotice = Self.unavailableNotice
-                return false
-            }
-            guard MenuBarLayout.isTrusted else {
-                Self.log.notice("Refused to close: Drawer isn't allowed to use Accessibility")
-                if userInitiated { MenuBarLayout.requestTrust() }
-                refusalNotice = Self.accessibilityNotice
-                return false
+    func setState(_ newState: DrawerState, userInitiated: Bool = true, completion: ((Bool) -> Void)? = nil) -> Bool {
+        guard !isNoOp(current: state, requested: newState, userInitiated: userInitiated) else {
+            completion?(true)
+            return true
+        }
+        guard newState == .closed, allowlistMenuBar else {
+            let changed = finishChange(to: newState, userInitiated: userInitiated, displays: nil)
+            completion?(changed)
+            return changed
+        }
+        // Closing needs the allowlist, and Accessibility to see what's in the drawer.
+        guard DRMenuBarRestriction.isAvailable() else {
+            Self.log.error("Refused to close: the menu bar allowlist isn't available")
+            refusalNotice = Self.unavailableNotice
+            completion?(false)
+            return false
+        }
+        guard MenuBarLayout.isTrusted else {
+            Self.log.notice("Refused to close: Drawer isn't allowed to use Accessibility")
+            if userInitiated { MenuBarLayout.requestTrust() }
+            refusalNotice = Self.accessibilityNotice
+            completion?(false)
+            return false
+        }
+        // One read at a time: a second click while one is running does nothing.
+        guard !closeReadInFlight else { return true }
+        closeReadInFlight = true
+        let generation = changeGeneration
+        let started = Date()
+        Self.accessibilityQueue.async {
+            let displays = MenuBarLayout.displays()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.closeReadInFlight = false
+                    Self.log.debug("menu bar read for a close took \(Date().timeIntervalSince(started), privacy: .public) s")
+                    // The drawer changed while the read ran (for example it was opened);
+                    // that newer change wins.
+                    guard generation == self.changeGeneration, self.state != newState else {
+                        completion?(true)
+                        return
+                    }
+                    completion?(self.finishChange(to: newState, userInitiated: userInitiated, displays: displays))
+                }
             }
         }
+        return true
+    }
+
+    /// Applies a state change on the main thread. `displays` is the menu bar as read for a
+    /// close on macOS 27.
+    private func finishChange(to newState: DrawerState, userInitiated: Bool, displays: [MenuBarLayout.Display]?) -> Bool {
         var handleMinX = handleItem.button?.window?.frame.minX
         var wallMinX = wallItem.button?.window?.frame.minX
         var drawerDisplay: MenuBarLayout.Display?
-        if allowlistMenuBar {
+        if let displays {
             // The drawer is measured on a display where both brackets are in the menu bar
             // itself, not stacked in the overflow menu beside a notch.
-            let displays = MenuBarLayout.displays()
             drawerDisplay = displays.first { display in
                 guard let handle = display.slot(for: handleItem), let wall = display.slot(for: wallItem) else { return false }
                 let others = display.slots.map(\.slot)
@@ -260,6 +319,7 @@ final class StatusBarController: NSObject {
             )
             UserDefaults.standard.set(hiddenApps.sorted(), forKey: Self.hiddenAppsKey)
         }
+        changeGeneration += 1
         state = newState
         lastChangeWasUserInitiated = userInitiated
         apply(state)
@@ -284,17 +344,17 @@ final class StatusBarController: NSObject {
         case .showMenu:
             showMenu(from: item)
         case .toggle:
-            if !setState(state.toggled) {
+            setState(state.toggled) { [weak self] changed in
                 // A beep alone is easy to miss; say why, right where they clicked.
-                showMenu(from: item, notice: refusalNotice)
+                if !changed, let self { self.showMenu(from: item, notice: self.refusalNotice) }
             }
         }
     }
 
     /// Same as a left-click, including explaining a refusal.
     @objc private func toggleFromMenu() {
-        if !setState(state.toggled) {
-            showMenu(from: wallItem, notice: refusalNotice)
+        setState(state.toggled) { [weak self] changed in
+            if !changed, let self { self.showMenu(from: self.wallItem, notice: self.refusalNotice) }
         }
     }
 
