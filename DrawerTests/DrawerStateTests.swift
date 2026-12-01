@@ -625,13 +625,18 @@ final class DrawerStateTests: XCTestCase {
     }
 
     func testRetriesThePressOnceAfterWaiting() {
-        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 0.6), alreadyRetried: false))
-        XCTAssertTrue(shouldRetryPress(.waiting(elapsed: passThroughRetryAfter), alreadyRetried: false))
-        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.0), alreadyRetried: true))
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 0.6), sincePress: 0.3, alreadyRetried: false))
+        XCTAssertTrue(shouldRetryPress(.waiting(elapsed: 2.0), sincePress: passThroughRetryAfter, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.0), sincePress: 2.0, alreadyRetried: true))
+    }
+
+    func testNeverRetriesBeforeTheFirstPressHasRun() {
+        // A slow menu bar can hold the press back; the time since the click is not enough.
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.5), sincePress: nil, alreadyRetried: false))
     }
 
     func testNeverRetriesOnceNotificationCenterIsOpenOrIdle() {
-        XCTAssertFalse(shouldRetryPress(.open, alreadyRetried: false))
-        XCTAssertFalse(shouldRetryPress(.idle, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.open, sincePress: 5, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.idle, sincePress: 5, alreadyRetried: false))
     }
 }
