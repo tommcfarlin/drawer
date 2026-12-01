@@ -197,9 +197,9 @@ final class DrawerStateTests: XCTestCase {
         assertOnPixelGrid(bracketRects(opening: false, scale: 2), scale: 2)
     }
 
-    func testBracketStrokeIsOnePixelAt1xAndOnePointFiveAt2x() {
-        XCTAssertEqual(bracketRects(opening: true, scale: 1)[0].width, 1)
-        XCTAssertEqual(bracketRects(opening: true, scale: 2)[0].width, 1.5)
+    func testBracketStrokeIsTwoPixelsAt1xAndTwoPointsAt2x() {
+        XCTAssertEqual(bracketRects(opening: true, scale: 1)[0].width, 2)
+        XCTAssertEqual(bracketRects(opening: true, scale: 2)[0].width, 2)
     }
 
     func testClosingBracketMirrorsOpeningBracket() {

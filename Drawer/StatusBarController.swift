@@ -806,7 +806,7 @@ final class StatusBarController: NSObject {
     }
 
     private static var closedImage: NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
         let image = NSImage(systemSymbolName: closedSymbolName, accessibilityDescription: String(localized: "Closed drawer"))?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
