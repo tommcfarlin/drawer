@@ -97,6 +97,14 @@ func seededFrontPosition(savedWallPosition: Double?) -> Double? {
     savedWallPosition.map { Double(frontPreferredPosition(wallPosition: CGFloat($0))) }
 }
 
+/// The apps to hide when the drawer closes on macOS 27. A close you ask for hides what is
+/// between the brackets now. Restoring a closed drawer at launch also keeps the apps that
+/// were hidden last time, because login-item apps may not have started yet and so are
+/// not between the brackets.
+func hiddenAppsOnClose(inDrawer: [String], saved: [String], restoring: Bool) -> Set<String> {
+    restoring ? Set(inDrawer).union(saved) : Set(inDrawer)
+}
+
 // MARK: - Bounce
 
 /// How long the drawer icon's bounce lasts after opening or closing.

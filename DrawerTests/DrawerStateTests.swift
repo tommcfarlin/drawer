@@ -115,6 +115,27 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertEqual(slotIndicesToKeep(frames: [f, f], hasNoRole: [false, false]), [0])
     }
 
+    // MARK: - hiddenAppsOnClose
+
+    func testUserCloseHidesOnlyWhatIsInTheDrawerNow() {
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a", "b"], saved: ["c"], restoring: false), ["a", "b"])
+    }
+
+    func testRestoreKeepsAppsThatHaveNotStartedYet() {
+        // c was hidden last time but is a login item that has not started.
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a"], saved: ["a", "c"], restoring: true), ["a", "c"])
+    }
+
+    func testRestoreWithNothingSavedUsesTheDrawer() {
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a"], saved: [], restoring: true), ["a"])
+    }
+
+    func testAnAppNeverHiddenIsStillAllowed() {
+        // A newly installed app is not in the saved set, so it still shows (0.3.1).
+        let hidden = hiddenAppsOnClose(inDrawer: ["a"], saved: ["a"], restoring: true)
+        XCTAssertEqual(allowedApps(running: ["a", "new"], hidden: hidden), ["new"])
+    }
+
     // MARK: - canClose
 
     func testCanCloseWhenHandleIsLeftOfWall() {
