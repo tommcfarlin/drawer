@@ -171,6 +171,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `allowlistNeedsRefresh(allowed:running:hidden:)` | `true` if a running app outside the drawer isn't on the allowlist yet |
 | `handleSeedPosition(current:backup:)` | the handle's position to restore at launch: the menu bar's own, else Drawer's backup |
 | `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
+| `shouldContinueRestore(startedAtChange:nowAtChange:)` | the launch restore gives up if you opened or closed the drawer while it waited; if the menu bar never settles it opens the drawer and saves that |
 | `shouldExplainReopen(lastChangeWasUserInitiated:causedByUserChange:)` | a failed hide shows the explanatory menu only for the close you just made; a failed background refresh only logs. A failed refresh also drops the old assertion |
 
 ## `StatusBarController`
