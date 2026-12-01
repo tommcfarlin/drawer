@@ -112,6 +112,12 @@ func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
     current ?? backup
 }
 
+/// Whether a reopen after a failed hide gets a menu that explains it. Only a close the
+/// user just made does; a failed refresh hours later would be a surprise with no cause.
+func shouldExplainReopen(lastChangeWasUserInitiated: Bool, causedByUserChange: Bool) -> Bool {
+    lastChangeWasUserInitiated && causedByUserChange
+}
+
 // MARK: - Bounce
 
 /// Whether the icon bounces. It never does when macOS Reduce Motion is on, and it does
