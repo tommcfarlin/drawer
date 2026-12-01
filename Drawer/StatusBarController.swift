@@ -72,9 +72,15 @@ final class StatusBarController: NSObject {
     private var passThroughTimer: Timer?
     private var passThroughClock: MenuBarLayout.Clock?
     private var passThroughRetried = false
+    /// When the first press of this pass-through actually ran.
+    private var passThroughPressedAt: Date?
+    /// The press waiting on its queue, so opening the drawer can cancel it.
+    private var pendingPress: DispatchWorkItem?
     private static let passThroughInterval: TimeInterval = 0.2
     /// Accessibility calls to `MenuBarAgent` can take seconds; keep them off the main thread.
     private static let accessibilityQueue = DispatchQueue(label: "co.pressware.drawer.accessibility")
+    /// Clock presses, kept apart so they never wait behind a menu bar lookup.
+    private static let pressQueue = DispatchQueue(label: "co.pressware.drawer.press")
 
     override init() {
         // The front is created before anything can be measured. Without a saved
@@ -662,6 +668,9 @@ final class StatusBarController: NSObject {
         passThroughTimer?.invalidate()
         passThroughTimer = nil
         passThroughClock = nil
+        passThroughPressedAt = nil
+        pendingPress?.cancel()
+        pendingPress = nil
         passThrough = .idle
     }
 
@@ -692,8 +701,9 @@ final class StatusBarController: NSObject {
         allowedNow = []
         passThroughClock = clock
         passThroughRetried = false
+        passThroughPressedAt = nil
         // A press right after the release is ignored; give the block time to lift.
-        pressClock(clock, after: passThroughPressDelay)
+        pressClock(clock, after: passThroughPressDelay, isFirstPress: true)
         passThroughTimer?.invalidate()
         let timer = Timer(timeInterval: Self.passThroughInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchNotificationCenter() }
@@ -704,9 +714,14 @@ final class StatusBarController: NSObject {
 
     /// Presses the clock through Accessibility on a background queue. If the cached
     /// element went stale (the menu bar restarted), it looks for the clock once more.
-    private func pressClock(_ clock: MenuBarLayout.Clock, after delay: TimeInterval = 0) {
+    private func pressClock(_ clock: MenuBarLayout.Clock, after delay: TimeInterval = 0, isFirstPress: Bool = false) {
         let log = Self.log
-        Self.accessibilityQueue.asyncAfter(deadline: .now() + delay) {
+        pendingPress?.cancel()
+        // Presses have their own queue so a slow clock lookup can't hold one back.
+        let work = DispatchWorkItem { [weak self] in
+            if isFirstPress {
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.passThroughPressedAt = Date() } }
+            }
             var result = AXUIElementPerformAction(clock.element, kAXPressAction as CFString)
             if result != .success {
                 let fresh = MenuBarLayout.clocks().first { $0.frame.intersects(clock.frame) }
@@ -716,10 +731,13 @@ final class StatusBarController: NSObject {
                 log.error("Couldn't open Notification Center (\(result.rawValue, privacy: .public))")
             }
         }
+        pendingPress = work
+        Self.pressQueue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func watchNotificationCenter() {
-        if shouldRetryPress(passThrough, alreadyRetried: passThroughRetried), let clock = passThroughClock {
+        let sincePress = passThroughPressedAt.map { Date().timeIntervalSince($0) }
+        if shouldRetryPress(passThrough, sincePress: sincePress, alreadyRetried: passThroughRetried), let clock = passThroughClock {
             Self.log.notice("Notification Center hasn't appeared; pressing the clock again")
             passThroughRetried = true
             pressClock(clock)
@@ -732,6 +750,9 @@ final class StatusBarController: NSObject {
             passThroughTimer?.invalidate()
             passThroughTimer = nil
             passThroughClock = nil
+            passThroughPressedAt = nil
+            pendingPress?.cancel()
+            pendingPress = nil
             passThrough = .idle
             refreshRestriction()
         }

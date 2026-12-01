@@ -401,14 +401,17 @@ let passThroughOpenTimeout: TimeInterval = 3
 /// 27.0.1). Press after three times that.
 let passThroughPressDelay: TimeInterval = 0.3
 
-/// If Notification Center hasn't appeared this long after the first press, press once
-/// more. A press that works shows it within about 0.3 s, so this can't close it again.
+/// If Notification Center hasn't appeared this long after the first press actually ran,
+/// press once more. A press that works shows it within about 0.3 s, so this can't close
+/// it again. The time counts from the press, not from the click: the press can run late
+/// when the menu bar is busy.
 let passThroughRetryAfter: TimeInterval = 1.2
 
 /// Whether to press the clock a second time while waiting for Notification Center.
-func shouldRetryPress(_ phase: PassThroughPhase, alreadyRetried: Bool) -> Bool {
-    guard !alreadyRetried, case let .waiting(elapsed) = phase else { return false }
-    return elapsed >= passThroughRetryAfter
+/// `sincePress` is the time since the first press ran, or nil if it has not run yet.
+func shouldRetryPress(_ phase: PassThroughPhase, sincePress: TimeInterval?, alreadyRetried: Bool) -> Bool {
+    guard !alreadyRetried, case .waiting = phase, let sincePress else { return false }
+    return sincePress >= passThroughRetryAfter
 }
 
 /// One tick of watching Notification Center after the allowlist is released.
