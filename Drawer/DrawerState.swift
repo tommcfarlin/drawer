@@ -105,6 +105,13 @@ func hiddenAppsOnClose(inDrawer: [String], saved: [String], restoring: Bool) -> 
     restoring ? Set(inDrawer).union(saved) : Set(inDrawer)
 }
 
+/// The handle's position to put back at launch. The menu bar forgets the position of
+/// an item it remembers as hidden (macOS 27 hides the handle while closed), so Drawer
+/// keeps its own copy and uses it only when the menu bar has none.
+func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
+    current ?? backup
+}
+
 // MARK: - Bounce
 
 /// How long the drawer icon's bounce lasts after opening or closing.
