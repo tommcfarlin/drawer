@@ -112,6 +112,12 @@ func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
     current ?? backup
 }
 
+/// Whether the launch restore should still run. It waits for the menu bar to settle, and
+/// if you opened or closed the drawer in the meantime, your change wins.
+func shouldContinueRestore(startedAtChange: Int, nowAtChange: Int) -> Bool {
+    startedAtChange == nowAtChange
+}
+
 /// Whether a reopen after a failed hide gets a menu that explains it. Only a close the
 /// user just made does; a failed refresh hours later would be a surprise with no cause.
 func shouldExplainReopen(lastChangeWasUserInitiated: Bool, causedByUserChange: Bool) -> Bool {

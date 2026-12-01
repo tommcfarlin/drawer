@@ -194,7 +194,10 @@ final class StatusBarController: NSObject {
 
         func evaluate(_ displays: [MenuBarLayout.Display]?) {
             // Someone already opened or closed the drawer while Drawer was waiting.
-            guard changeGeneration == startGeneration else { return }
+            guard shouldContinueRestore(startedAtChange: startGeneration, nowAtChange: changeGeneration) else {
+                Self.log.notice("Skipping the launch restore: the drawer was changed while Drawer was starting")
+                return
+            }
             let screens = NSScreen.screens.map(\.frame)
             let frames: [CGRect]
             let placed: Bool
@@ -219,6 +222,7 @@ final class StatusBarController: NSObject {
                 Self.log.notice("Menu bar items never settled; opening the drawer")
                 state = .open
                 apply(state)
+                UserDefaults.standard.set(state.rawValue, forKey: Self.stateKey)
                 return
             }
             previous = frames

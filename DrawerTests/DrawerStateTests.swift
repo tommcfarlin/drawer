@@ -233,6 +233,13 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(seededFrontPosition(savedWallPosition: nil))
     }
 
+    // MARK: - shouldContinueRestore
+
+    func testRestoreRunsOnlyIfNothingChangedSinceItStarted() {
+        XCTAssertTrue(shouldContinueRestore(startedAtChange: 0, nowAtChange: 0))
+        XCTAssertFalse(shouldContinueRestore(startedAtChange: 0, nowAtChange: 1))
+    }
+
     // MARK: - shouldExplainReopen
 
     func testExplainsOnlyAFailureOfTheCloseTheUserJustMade() {
