@@ -577,6 +577,14 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(uniqueSlot(width: 40, among: slots))
     }
 
+    func testAClosedWallShowingTheArchiveBoxIsToldApartFromTheHandle() {
+        // Closed on macOS 27: `]` shows the archive box, 35 wide; the handle is 7 + 2 wide
+        // and hidden. Each width still picks exactly one slot.
+        let slots = [slot(1378, 9), slot(2039, 35), slot(1500, 32)]
+        XCTAssertEqual(uniqueSlot(width: 35, among: slots), slot(2039, 35))
+        XCTAssertEqual(uniqueSlot(width: 9, among: slots), slot(1378, 9))
+    }
+
     func testMatchingWidthsAreAmbiguous() {
         XCTAssertNil(uniqueSlot(width: 23, among: [slot(1409, 23), slot(1969, 23)]))
     }
