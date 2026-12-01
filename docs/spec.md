@@ -62,7 +62,7 @@ This key is undocumented AppKit behavior. The safety net keeps a future macOS ch
 
 ### Why images, not text
 
-Apple's Human Interface Guidelines say menu bar extras should be template images (ideally SF Symbols), not text. Text characters don't share the size, stroke weight, or vertical centering of the icons around them. The brackets are drawn in code on a 7×16pt canvas as filled rectangles from `bracketRects(opening:scale:)`. Every edge lands on a whole device pixel at the display's backing scale: the stroke is 3px (1.5pt) on Retina and 1px on 1x displays, where 1.5px would be smoothed across two pixels. The archive box is `archivebox` at 14pt regular. All three are `isTemplate = true`.
+Apple's Human Interface Guidelines say menu bar extras should be template images (ideally SF Symbols), not text. Text characters don't share the size, stroke weight, or vertical centering of the icons around them. The brackets are drawn in code on a 7×16pt canvas as filled rectangles from `bracketRects(opening:scale:)`. Every edge lands on a whole device pixel at the display's backing scale: the stroke is 4px (2pt) on Retina and 2px on 1x displays. The archive box is `archivebox` at 16pt medium. All three are `isTemplate = true`.
 
 This technique uses only public API and needs no permissions. It's the same basic approach used by Vanilla and Hidden Bar.
 
@@ -374,7 +374,7 @@ Unit tests (80):
 - Notch: `notchFit` for partly hidden (with tolerance), all fit, none fit, wall hidden, closed with the front showing or hidden, unknown wall; right-edge offsets round-trip across displays; `worst` picks the most serious result.
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
-- `bracketRects`: edges on the pixel grid at 1x and 2x; 1px stroke at 1x and 1.5pt at 2x; `]` mirrors `[`; always inside the canvas.
+- `bracketRects`: edges on the pixel grid at 1x and 2x; 2px stroke at 1x and 2pt at 2x; `]` mirrors `[`; always inside the canvas.
 - macOS 27: the allowlist starts at 27; stacked slots aren't clear; Drawer's slots are told apart by width, and equal widths are ambiguous; owners between the brackets (measured layout), none in an empty drawer; allowed apps leave out the drawer's, once each.
 
 Command-line checks on macOS 27 read `MenuBarAgent`'s Accessibility tree from a trusted terminal, and press Drawer's items through its `AXExtrasMenuBar`.

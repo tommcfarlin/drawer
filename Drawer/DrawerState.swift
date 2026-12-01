@@ -44,14 +44,14 @@ let bracketSize = CGSize(width: 7, height: 16)
 
 /// The filled rectangles that make up `[` (or `]` when `opening` is false), in points,
 /// with every edge on a whole device pixel at the given backing scale so the strokes
-/// stay crisp on non-Retina displays. The stroke is 1.5pt on Retina (3px) and 1px at 1x,
-/// where 1.5px would be smoothed across two pixels.
+/// stay crisp on non-Retina displays. The stroke is 2pt on Retina (4px) and 2px at 1x,
+/// as heavy as the strokes of the system's own menu bar icons.
 func bracketRects(opening: Bool, scale: CGFloat) -> [CGRect] {
     let px = { (points: CGFloat) in (points * scale).rounded() }
     let width = px(bracketSize.width)
     let height = px(bracketSize.height)
-    let stroke = max(1, (1.5 * scale - 0.25).rounded())
-    let inset = px(1)
+    let stroke = max(1, (2 * scale - 0.25).rounded())
+    let inset = px(0.5)
     let armEnd = px(6)
 
     // Built for `[` in device pixels, then mirrored for `]`.
