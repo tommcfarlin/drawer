@@ -25,6 +25,7 @@ final class StatusBarController: NSObject {
     private static let handleBackupKey = "DrawerHandleSavedPosition"
     /// The bundle IDs hidden by the last close (macOS 27), kept across launches.
     private static let hiddenAppsKey = "DrawerHiddenApps"
+    private static let animationsOffKey = "DrawerAnimationsOff"
     /// The last notch measurement taken while open, and the displays it was taken on.
     private static let lastOpenVisibleKey = "notchVisibleWhenOpen"
     private static let lastOpenDisplaysKey = "notchDisplays"
@@ -263,7 +264,10 @@ final class StatusBarController: NSObject {
         lastChangeWasUserInitiated = userInitiated
         apply(state)
         UserDefaults.standard.set(state.rawValue, forKey: Self.stateKey)
-        if userInitiated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if userInitiated && shouldAnimate(
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            userDisabled: UserDefaults.standard.bool(forKey: Self.animationsOffKey)
+        ) {
             switch state {
             case .closed where allowlistMenuBar: bounce(wallItem, face: wallFace, image: closedImageValue, nativeSymbol: true)
             case .closed: bounce(frontItem, face: frontFace, image: closedImageValue, nativeSymbol: true)
@@ -334,6 +338,14 @@ final class StatusBarController: NSObject {
         let toggle = NSMenuItem(title: state.menuActionTitle, action: #selector(toggleFromMenu), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
+        menu.addItem(.separator())
+
+        let animations = NSMenuItem(title: String(localized: "Turn Off Animations"), action: #selector(toggleAnimations), keyEquivalent: "")
+        animations.target = self
+        animations.state = UserDefaults.standard.bool(forKey: Self.animationsOffKey) ? .on : .off
+        animations.toolTip = String(localized: "Stops the icon from bouncing when the drawer opens or closes.")
+        animations.setAccessibilityLabel(String(localized: "Turn off animations"))
+        menu.addItem(animations)
         menu.addItem(.separator())
 
         let help = NSMenuItem(title: String(localized: "How to Use Drawer…"), action: #selector(showHelp), keyEquivalent: "")
@@ -811,6 +823,11 @@ final class StatusBarController: NSObject {
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         return image
+    }
+
+    @objc private func toggleAnimations() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: Self.animationsOffKey), forKey: Self.animationsOffKey)
     }
 
     @objc private func showAbout() {

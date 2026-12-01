@@ -66,6 +66,15 @@
       "comment": "Company name",
       "extractionState": "manual"
     },
+    "Stops the icon from bouncing when the drawer opens or closes.": {
+      "extractionState": "manual"
+    },
+    "Turn Off Animations": {
+      "extractionState": "manual"
+    },
+    "Turn off animations": {
+      "extractionState": "manual"
+    },
     "Quit Drawer": {
       "extractionState": "manual"
     },

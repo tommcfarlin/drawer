@@ -233,6 +233,15 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(seededFrontPosition(savedWallPosition: nil))
     }
 
+    // MARK: - shouldAnimate
+
+    func testAnimatesOnlyWhenNeitherSettingTurnsItOff() {
+        XCTAssertTrue(shouldAnimate(reduceMotion: false, userDisabled: false))
+        XCTAssertFalse(shouldAnimate(reduceMotion: false, userDisabled: true))
+        XCTAssertFalse(shouldAnimate(reduceMotion: true, userDisabled: false))
+        XCTAssertFalse(shouldAnimate(reduceMotion: true, userDisabled: true))
+    }
+
     // MARK: - bounce
 
     func testBounceStartsAndEndsAtRest() {
