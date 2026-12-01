@@ -50,6 +50,8 @@ final class StatusBarController: NSObject {
     /// Counts state changes, so a menu bar read that finishes late can tell it is stale.
     private var changeGeneration = 0
     private var closeReadInFlight = false
+    /// When the drawer last opened, so a close right after can look again for the brackets.
+    private var lastOpenedAt: Date?
     /// Why the last close was refused, for the menu that explains it.
     private var refusalNotice: String?
 
@@ -272,23 +274,50 @@ final class StatusBarController: NSObject {
         closeReadInFlight = true
         let generation = changeGeneration
         let started = Date()
-        Self.accessibilityQueue.async {
-            let displays = MenuBarLayout.displays()
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.closeReadInFlight = false
-                    Self.log.debug("menu bar read for a close took \(Date().timeIntervalSince(started), privacy: .public) s")
-                    // The drawer changed while the read ran (for example it was opened);
-                    // that newer change wins.
-                    guard generation == self.changeGeneration, self.state != newState else {
-                        completion?(true)
-                        return
-                    }
-                    completion?(self.finishChange(to: newState, userInitiated: userInitiated, displays: displays))
+
+        func read() {
+            Self.accessibilityQueue.async {
+                let displays = MenuBarLayout.displays()
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { handle(displays) }
                 }
             }
         }
+        func handle(_ displays: [MenuBarLayout.Display]) {
+            Self.log.debug("menu bar read for a close took \(Date().timeIntervalSince(started), privacy: .public) s")
+            // The drawer changed while the read ran (for example it was opened);
+            // that newer change wins.
+            guard generation == changeGeneration, state != newState else {
+                closeReadInFlight = false
+                completion?(true)
+                return
+            }
+            let found = drawerDisplay(in: displays)
+            let refusal = closeRefusal(handleMinX: found?.slot(for: handleItem)?.minX, wallMinX: found?.slot(for: wallItem)?.minX)
+            if shouldRetryClose(
+                refusal: refusal,
+                sinceOpen: lastOpenedAt.map { Date().timeIntervalSince($0) },
+                retriedFor: Date().timeIntervalSince(started)
+            ) {
+                Self.log.debug("couldn't find the brackets just after an open; looking again")
+                DispatchQueue.main.asyncAfter(deadline: .now() + closeRetryInterval) { MainActor.assumeIsolated { read() } }
+                return
+            }
+            closeReadInFlight = false
+            completion?(finishChange(to: newState, userInitiated: userInitiated, displays: displays))
+        }
+        read()
         return true
+    }
+
+    /// The display where both brackets are in the menu bar itself, not stacked in the
+    /// overflow menu beside a notch.
+    private func drawerDisplay(in displays: [MenuBarLayout.Display]) -> MenuBarLayout.Display? {
+        displays.first { display in
+            guard let handle = display.slot(for: handleItem), let wall = display.slot(for: wallItem) else { return false }
+            let others = display.slots.map(\.slot)
+            return isClear(handle, of: others.filter { $0 != handle }) && isClear(wall, of: others.filter { $0 != wall })
+        } ?? displays.first { $0.slot(for: wallItem) != nil }
     }
 
     /// Applies a state change on the main thread. `displays` is the menu bar as read for a
@@ -298,13 +327,7 @@ final class StatusBarController: NSObject {
         var wallMinX = wallItem.button?.window?.frame.minX
         var drawerDisplay: MenuBarLayout.Display?
         if let displays {
-            // The drawer is measured on a display where both brackets are in the menu bar
-            // itself, not stacked in the overflow menu beside a notch.
-            drawerDisplay = displays.first { display in
-                guard let handle = display.slot(for: handleItem), let wall = display.slot(for: wallItem) else { return false }
-                let others = display.slots.map(\.slot)
-                return isClear(handle, of: others.filter { $0 != handle }) && isClear(wall, of: others.filter { $0 != wall })
-            } ?? displays.first { $0.slot(for: wallItem) != nil }
+            drawerDisplay = self.drawerDisplay(in: displays)
             handleMinX = drawerDisplay?.slot(for: handleItem)?.minX
             wallMinX = drawerDisplay?.slot(for: wallItem)?.minX
         }
@@ -331,6 +354,7 @@ final class StatusBarController: NSObject {
         }
         changeGeneration += 1
         state = newState
+        if newState == .open { lastOpenedAt = Date() }
         lastChangeWasUserInitiated = userInitiated
         apply(state)
         UserDefaults.standard.set(state.rawValue, forKey: Self.stateKey)
@@ -612,7 +636,7 @@ final class StatusBarController: NSObject {
         // it comes back when Notification Center closes.
         guard allowlistMenuBar, state == .closed, passThrough == .idle else { return }
         let running = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
-        let allowed = allowedApps(running: running, hidden: hiddenApps)
+        let allowed = allowedAppsOnRefresh(previous: allowedNow, running: running, hidden: hiddenApps)
         allowedNow = Set(allowed)
         let previous = restriction
         let token = DRMenuBarRestriction.activateAllowing(allowed) { [weak self] error in
@@ -691,7 +715,9 @@ final class StatusBarController: NSObject {
 
     private func mouseDown(at location: CGPoint) {
         let point = topLeftPoint(fromAppKit: location, mainDisplayMaxY: NSScreen.screens.first?.frame.maxY ?? 0)
-        let clock = clocks.first { $0.frame.contains(point) }
+        let clock = clocks.first { isClockClick(at: point, clockFrames: [$0.frame]) }
+        // With the menu bar hidden (auto-hide, full screen), a click there is on app content.
+        if let clock, !menuBarCovers(clock.frame, menuBarFrames: MenuBarWindows.menuBarFrames()) { return }
         guard shouldPassThrough(state: state, usesAllowlist: allowlistMenuBar, phase: passThrough, clickIsOnClock: clock != nil),
               let clock else { return }
         Self.log.notice("Clock clicked while closed; opening Notification Center")

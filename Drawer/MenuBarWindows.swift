@@ -65,4 +65,15 @@ enum MenuBarWindows {
         }
         return nil
     }
+
+    /// The frames of the menu bar's own windows (layer 24). Empty if none are found.
+    static func menuBarFrames() -> [CGRect] {
+        guard let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return info.compactMap { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 24,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds), frame.height > 0 else { return nil }
+            return frame
+        }
+    }
 }

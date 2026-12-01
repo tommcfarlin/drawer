@@ -112,6 +112,24 @@ func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
     current ?? backup
 }
 
+/// How often, and for how long, to look again when a close can't find the brackets.
+let closeRetryInterval: TimeInterval = 0.1
+let closeRetryWindow: TimeInterval = 1.0
+
+/// Right after an open, the menu bar may not list the brackets yet. A close that can't
+/// find them then looks again for a moment before it refuses; a lasting miss still refuses.
+func shouldRetryClose(refusal: CloseRefusal?, sinceOpen: TimeInterval?, retriedFor: TimeInterval) -> Bool {
+    guard refusal == .notFound, let sinceOpen, sinceOpen < 2, retriedFor < closeRetryWindow else { return false }
+    return true
+}
+
+/// Whether the menu bar is showing where the clock is. `menuBarFrames` are the menu bar
+/// windows from the window list. When it can't tell (none found), it says yes, so a
+/// click on the clock is never ignored by mistake.
+func menuBarCovers(_ clock: CGRect, menuBarFrames: [CGRect]) -> Bool {
+    menuBarFrames.isEmpty || menuBarFrames.contains { $0.intersects(clock) }
+}
+
 /// Whether the launch restore should still run. It waits for the menu bar to settle, and
 /// if you opened or closed the drawer in the meantime, your change wins.
 func shouldContinueRestore(startedAtChange: Int, nowAtChange: Int) -> Bool {
@@ -364,6 +382,15 @@ func owners<Owner: Hashable>(between handle: MenuBarSlot, and wall: MenuBarSlot,
 func allowedApps(running: [String], hidden: Set<String>) -> [String] {
     var seen = Set<String>()
     return running.filter { !hidden.contains($0) && seen.insert($0).inserted }
+}
+
+/// The apps to allow on a refresh: every running app outside the drawer, plus the apps
+/// already allowed (they may have quit and will start again). So a helper that restarts
+/// never needs a new assertion. Hidden apps are never allowed.
+func allowedAppsOnRefresh(previous: Set<String>, running: [String], hidden: Set<String>) -> [String] {
+    let current = allowedApps(running: running, hidden: hidden)
+    let carried = previous.subtracting(hidden).subtracting(current).sorted()
+    return current + carried
 }
 
 /// Whether a running app outside the drawer is missing from the allowlist, so the

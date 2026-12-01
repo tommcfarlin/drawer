@@ -233,6 +233,50 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(seededFrontPosition(savedWallPosition: nil))
     }
 
+    // MARK: - allowedAppsOnRefresh
+
+    func testRefreshKeepsAppsThatQuit() {
+        let list = allowedAppsOnRefresh(previous: ["a", "b"], running: ["a", "c"], hidden: [])
+        XCTAssertEqual(Set(list), ["a", "b", "c"])
+        XCTAssertEqual(list.count, 3)
+    }
+
+    func testRefreshNeverAllowsHiddenApps() {
+        let list = allowedAppsOnRefresh(previous: ["a", "h"], running: ["h", "c"], hidden: ["h"])
+        XCTAssertEqual(Set(list), ["a", "c"])
+    }
+
+    func testARestartedAppNeedsNoNewAssertion() {
+        let allowed = Set(allowedAppsOnRefresh(previous: ["a", "b"], running: ["a"], hidden: []))
+        XCTAssertFalse(allowlistNeedsRefresh(allowed: allowed, running: ["a", "b"], hidden: []))
+    }
+
+    // MARK: - shouldRetryClose
+
+    func testRetriesANotFoundJustAfterAnOpen() {
+        XCTAssertTrue(shouldRetryClose(refusal: .notFound, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: 0.2, retriedFor: closeRetryWindow))
+    }
+
+    func testDoesNotRetryOtherCases() {
+        XCTAssertFalse(shouldRetryClose(refusal: .misplaced, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: nil, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: 30, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: nil, retriedFor: 0))
+    }
+
+    // MARK: - menuBarCovers
+
+    func testMenuBarCoversTheClockOnlyWhereItIs() {
+        let clock = CGRect(x: 2400, y: 2, width: 80, height: 24)
+        XCTAssertTrue(menuBarCovers(clock, menuBarFrames: [CGRect(x: 0, y: 0, width: 2560, height: 30)]))
+        XCTAssertFalse(menuBarCovers(clock, menuBarFrames: [CGRect(x: 0, y: -30, width: 2560, height: 30)]))
+    }
+
+    func testMenuBarCoversAssumesYesWhenItCannotTell() {
+        XCTAssertTrue(menuBarCovers(CGRect(x: 2400, y: 2, width: 80, height: 24), menuBarFrames: []))
+    }
+
     // MARK: - shouldContinueRestore
 
     func testRestoreRunsOnlyIfNothingChangedSinceItStarted() {
