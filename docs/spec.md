@@ -98,6 +98,7 @@ This technique uses only public API and needs no permissions. It's the same basi
 4. **Apps in the drawer:** `owners(between:and:in:)` lists the owners of slots between the brackets, minus Drawer and `MenuBarAgent` (system items), as bundle IDs.
 5. **Close:** activate an assertion allowing `allowedApps(running:hidden:)` (every running app except those), hide the handle (`isVisible = false`; it comes back to the same spot), and set the wall's image to the archive box. The archive box bounces on the wall. The front is never shown on macOS 27.
 6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
+7. **Across launches:** the hidden bundle IDs are saved (`DrawerHiddenApps` in `UserDefaults`) when the drawer closes and cleared when it opens. When Drawer restores a closed drawer at launch, it hides those apps too (`hiddenAppsOnClose`), because a login-item app may not have started yet and so isn't between the brackets. A close you ask for starts the set fresh. An app that was never in the drawer still shows when it launches.
 7. **Open:** invalidate the assertion, show the handle, and restore `]`.
 8. **Launch:** restoring waits until the handle's and wall's slots are found and stop moving (not AppKit frames). Without Accessibility, Drawer opens.
 
@@ -166,6 +167,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `owners(between:and:in:)` | Owners of slots between the handle and the wall, in order, each once |
 | `allowedApps(running:hidden:)` | Running bundle IDs minus the drawer's, each once |
 | `allowlistNeedsRefresh(allowed:running:hidden:)` | `true` if a running app outside the drawer isn't on the allowlist yet |
+| `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
 
 ## `StatusBarController`
 

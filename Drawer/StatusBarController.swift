@@ -19,6 +19,8 @@ final class StatusBarController: NSObject {
     private static let frontPositionKey = "NSStatusItem Preferred Position DrawerFront"
     private static let wallPositionKey = "NSStatusItem Preferred Position DrawerWall"
     private static let frontVisibilityKey = "NSStatusItem VisibleCC DrawerFront"
+    /// The bundle IDs hidden by the last close (macOS 27), kept across launches.
+    private static let hiddenAppsKey = "DrawerHiddenApps"
     /// The last notch measurement taken while open, and the displays it was taken on.
     private static let lastOpenVisibleKey = "notchVisibleWhenOpen"
     private static let lastOpenDisplaysKey = "notchDisplays"
@@ -245,7 +247,12 @@ final class StatusBarController: NSObject {
             return false
         }
         if allowlistMenuBar, newState == .closed {
-            hiddenApps = Set(appsInDrawer(on: drawerDisplay))
+            hiddenApps = hiddenAppsOnClose(
+                inDrawer: appsInDrawer(on: drawerDisplay),
+                saved: UserDefaults.standard.stringArray(forKey: Self.hiddenAppsKey) ?? [],
+                restoring: !userInitiated
+            )
+            UserDefaults.standard.set(hiddenApps.sorted(), forKey: Self.hiddenAppsKey)
         }
         state = newState
         lastChangeWasUserInitiated = userInitiated
@@ -470,6 +477,7 @@ final class StatusBarController: NSObject {
         case .open:
             stopWatchingClock()
             hiddenApps = []
+            UserDefaults.standard.removeObject(forKey: Self.hiddenAppsKey)
             allowedNow = []
             if let restriction { DRMenuBarRestriction.invalidate(restriction) }
             restriction = nil
