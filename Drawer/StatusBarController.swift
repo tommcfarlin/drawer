@@ -19,6 +19,10 @@ final class StatusBarController: NSObject {
     private static let frontPositionKey = "NSStatusItem Preferred Position DrawerFront"
     private static let wallPositionKey = "NSStatusItem Preferred Position DrawerWall"
     private static let frontVisibilityKey = "NSStatusItem VisibleCC DrawerFront"
+    private static let handlePositionKey = "NSStatusItem Preferred Position DrawerHandle"
+    private static let handleVisibilityKey = "NSStatusItem VisibleCC DrawerHandle"
+    /// Drawer's own copy of the handle's position (see `handleSeedPosition`).
+    private static let handleBackupKey = "DrawerHandleSavedPosition"
     /// The bundle IDs hidden by the last close (macOS 27), kept across launches.
     private static let hiddenAppsKey = "DrawerHiddenApps"
     /// The last notch measurement taken while open, and the displays it was taken on.
@@ -73,6 +77,7 @@ final class StatusBarController: NSObject {
         // position it would land at the far left of the menu bar, where a closed drawer
         // pushes it off-screen. If the wall has a saved position, seed the front's.
         Self.seedFrontPosition()
+        Self.seedHandlePosition()
 
         // New status items are inserted to the left of existing ones, so create them
         // right to left: front, wall, handle.
@@ -413,6 +418,26 @@ final class StatusBarController: NSObject {
         defaults.set(seeded, forKey: frontPositionKey)
     }
 
+    /// Like the front, the handle is remembered as hidden when Drawer quits with the drawer
+    /// closed (macOS 27), and the menu bar then discards its position. Forget that flag
+    /// and put the position back from Drawer's own copy if the menu bar has lost it.
+    private static func seedHandlePosition() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: handleVisibilityKey)
+        guard let position = handleSeedPosition(
+            current: defaults.object(forKey: handlePositionKey) as? Double,
+            backup: defaults.object(forKey: handleBackupKey) as? Double
+        ) else { return }
+        defaults.set(position, forKey: handlePositionKey)
+    }
+
+    /// Called just before the handle is hidden, while the menu bar still has its position.
+    private static func backUpHandlePosition() {
+        let defaults = UserDefaults.standard
+        guard let position = defaults.object(forKey: handlePositionKey) as? Double else { return }
+        defaults.set(position, forKey: handleBackupKey)
+    }
+
     /// Positions only order correctly against other saved positions, so make sure the
     /// wall has one (recording where it already is doesn't move it), then place the
     /// front just below it.
@@ -472,6 +497,7 @@ final class StatusBarController: NSObject {
         switch state {
         case .closed:
             refreshRestriction()
+            Self.backUpHandlePosition()
             handleItem.isVisible = false
             startWatchingClock()
         case .open:

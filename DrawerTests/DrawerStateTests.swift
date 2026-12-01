@@ -136,6 +136,20 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertEqual(allowedApps(running: ["a", "new"], hidden: hidden), ["new"])
     }
 
+    // MARK: - handleSeedPosition
+
+    func testHandleKeepsTheMenuBarsPositionWhenItHasOne() {
+        XCTAssertEqual(handleSeedPosition(current: 433, backup: 500), 433)
+    }
+
+    func testHandleUsesTheBackupWhenTheMenuBarLostItsPosition() {
+        XCTAssertEqual(handleSeedPosition(current: nil, backup: 500), 500)
+    }
+
+    func testHandleHasNoPositionOnAFreshInstall() {
+        XCTAssertNil(handleSeedPosition(current: nil, backup: nil))
+    }
+
     // MARK: - canClose
 
     func testCanCloseWhenHandleIsLeftOfWall() {
