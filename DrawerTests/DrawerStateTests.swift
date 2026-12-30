@@ -877,4 +877,19 @@ final class DrawerStateTests: XCTestCase {
     func testDebounceFiresAtMaximumWait() {
         XCTAssertEqual(debounceDecision(sinceFirstEvent: 2.0, sinceLastEvent: 0.1), .fire)
     }
+
+    // MARK: - shouldAbandonClockRefresh
+
+    func testClockRefreshStepsAsideForAQueuedRead() {
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: true, displaysChangedSince: false))
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: true, displaysChangedSince: true))
+    }
+
+    func testClockRefreshContinuesWhenNothingIsWaiting() {
+        XCTAssertFalse(shouldAbandonClockRefresh(closeOrRestoreQueued: false, displaysChangedSince: false))
+    }
+
+    func testClockRefreshIsAbandonedWhenStale() {
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: false, displaysChangedSince: true))
+    }
 }

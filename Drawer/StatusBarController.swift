@@ -10,6 +10,32 @@ import os
 /// off-screen; the front, which only exists while closed, then shows an archive box in
 /// their place. From macOS 27, closing hides the drawer's apps with the menu bar's
 /// allowlist, hides the handle, and the wall itself becomes the archive box.
+/// Lets a close or restore read cut a running clock lookup short. Reads still share one
+/// serial queue, so two never overlap; the lookup checks the gate between elements.
+final class ReadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting = 0
+    private var clockGeneration = 0
+
+    /// Runs a user-waited read on the queue, and tells a running clock lookup to stop.
+    func enqueueRead(on queue: DispatchQueue, _ work: @escaping () -> Void) {
+        lock.lock(); waiting += 1; lock.unlock()
+        queue.async(qos: .userInitiated) { [self] in
+            lock.lock(); waiting -= 1; lock.unlock()
+            work()
+        }
+    }
+
+    /// Starts a new clock lookup (making any earlier one stale) and returns a check for it.
+    func beginClockRefresh() -> (shouldAbandon: () -> Bool, generation: Int) {
+        lock.lock(); clockGeneration += 1; let mine = clockGeneration; lock.unlock()
+        return ({ [self] in
+            lock.lock(); defer { lock.unlock() }
+            return shouldAbandonClockRefresh(closeOrRestoreQueued: waiting > 0, displaysChangedSince: clockGeneration != mine)
+        }, mine)
+    }
+}
+
 @MainActor
 final class StatusBarController: NSObject {
     private static let stateKey = "drawerState"
@@ -100,7 +126,10 @@ final class StatusBarController: NSObject {
     private var pendingPress: DispatchWorkItem?
     private static let passThroughInterval: TimeInterval = 0.2
     /// Accessibility calls to `MenuBarAgent` can take seconds; keep them off the main thread.
-    private static let accessibilityQueue = DispatchQueue(label: "co.pressware.drawer.accessibility")
+    /// Close and restore reads are waited on, so the queue is user-initiated; the clock
+    /// lookup runs on it at `.utility` and steps aside (see `ReadGate`).
+    private static let accessibilityQueue = DispatchQueue(label: "co.pressware.drawer.accessibility", qos: .userInitiated)
+    private static let readGate = ReadGate()
     /// Clock presses, kept apart so they never wait behind a menu bar lookup.
     private static let pressQueue = DispatchQueue(label: "co.pressware.drawer.press")
 
@@ -212,7 +241,7 @@ final class StatusBarController: NSObject {
                     return
                 }
                 // The read can take seconds, so it runs off the main thread.
-                Self.accessibilityQueue.async {
+                Self.readGate.enqueueRead(on: Self.accessibilityQueue) {
                     let displays = MenuBarLayout.displays()
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated { evaluate(displays) }
@@ -305,7 +334,7 @@ final class StatusBarController: NSObject {
         let started = Date()
 
         func read() {
-            Self.accessibilityQueue.async {
+            Self.readGate.enqueueRead(on: Self.accessibilityQueue) {
                 let displays = MenuBarLayout.displays()
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { handle(displays) }
@@ -852,8 +881,16 @@ final class StatusBarController: NSObject {
     /// found ahead of time: on close, and when displays change.
     private func refreshClocks() {
         guard allowlistMenuBar, state == .closed else { return }
-        Self.accessibilityQueue.async {
-            let found = MenuBarLayout.clocks()
+        let (shouldAbandon, _) = Self.readGate.beginClockRefresh()
+        let log = Self.log
+        Self.accessibilityQueue.async(qos: .utility, flags: .enforceQoS) {
+            let found = MenuBarLayout.clocks(shouldContinue: { !shouldAbandon() })
+            // A close or restore read stepped in, or a newer lookup replaced this one:
+            // drop the result. The close starts its own lookup (or reads the clocks itself).
+            guard !shouldAbandon() else {
+                log.debug("clock lookup stepped aside for a newer read")
+                return
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.clocks = found

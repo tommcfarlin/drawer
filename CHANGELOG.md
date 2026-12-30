@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drawer now reads the menu bar with fewer requests to macOS, so closing the drawer and restoring it at launch should be faster on macOS 27.
 - On macOS 27, closing the drawer now reads the menu bar once instead of twice, so it does less work in the background, and clicking the clock still opens Notification Center as before.
 - When many menu bar apps start at once while the drawer is closed on macOS 27, Drawer now waits a moment and updates its list of hidden apps once instead of after each one, so a newly started app's icon may take about half a second longer to appear.
+- On macOS 27, closing the drawer while Drawer is still looking up the clock in the background now takes priority and no longer waits for that lookup to finish.
 
 ## [0.3.3] - 2026-11-23
 
