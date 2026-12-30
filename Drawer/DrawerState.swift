@@ -504,6 +504,14 @@ func shouldWalkForClocks(cached: Int, displays: Int, displaysChanged: Bool) -> B
     displaysChanged || displays == 0 || cached < displays
 }
 
+enum DebounceDecision: Equatable { case wait, fire }
+
+/// A trailing debounce with a ceiling: fire once events have been quiet for `delay`, or
+/// once the first one has waited `maxWait`, so a steady stream can't postpone it forever.
+func debounceDecision(sinceFirstEvent: TimeInterval, sinceLastEvent: TimeInterval, delay: TimeInterval = 0.4, maxWait: TimeInterval = 2) -> DebounceDecision {
+    sinceLastEvent >= delay || sinceFirstEvent >= maxWait ? .fire : .wait
+}
+
 // MARK: - Notification Center pass-through (macOS 27)
 
 /// While the drawer is closed on macOS 27, the menu bar allowlist blocks Notification

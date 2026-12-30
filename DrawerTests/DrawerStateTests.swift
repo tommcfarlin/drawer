@@ -861,4 +861,20 @@ final class DrawerStateTests: XCTestCase {
     func testClockWalkWhenNothingWasRead() {
         XCTAssertTrue(shouldWalkForClocks(cached: 0, displays: 0, displaysChanged: false))
     }
+
+    // MARK: - debounceDecision
+
+    func testDebounceWaitsWhileEventsKeepComing() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0, sinceLastEvent: 0), .wait)
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0.2, sinceLastEvent: 0.2), .wait)
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 1.5, sinceLastEvent: 0.1), .wait)
+    }
+
+    func testDebounceFiresAfterQuiet() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0.4, sinceLastEvent: 0.4), .fire)
+    }
+
+    func testDebounceFiresAtMaximumWait() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 2.0, sinceLastEvent: 0.1), .fire)
+    }
 }
