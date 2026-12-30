@@ -39,6 +39,10 @@
       "comment": "Shown when the drawer can't close because Drawer couldn't locate its brackets in the menu bar",
       "extractionState": "manual"
     },
+    "Make Room in the Menu Bar, Then Close the Drawer Again": {
+      "comment": "Shown when the drawer can't close because [ or ] is stacked under other icons (the menu bar is too full, for example beside the notch); quit or remove a few icons, then open and close again",
+      "extractionState": "manual"
+    },
     "Move [ to the Left of ] to Use the Drawer": {
       "comment": "Shown when the drawer can't close because [ is right of ]",
       "extractionState": "manual"

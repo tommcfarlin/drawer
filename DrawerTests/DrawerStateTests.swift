@@ -97,6 +97,43 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200))
     }
 
+    func testCloseRefusalCrowdedWhenAHandleOrWallIsStacked() {
+        XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: true, wallClear: true))
+        XCTAssertEqual(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: false, wallClear: true), .crowded)
+        XCTAssertEqual(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: true, wallClear: false), .crowded)
+    }
+
+    func testCloseRefusalCrowdedOutranksMisplacedButNotNotFound() {
+        XCTAssertEqual(closeRefusal(handleMinX: 200, wallMinX: 100, handleClear: true, wallClear: true), .misplaced)
+        XCTAssertEqual(closeRefusal(handleMinX: 200, wallMinX: 100, handleClear: false, wallClear: true), .crowded)
+        XCTAssertEqual(closeRefusal(handleMinX: nil, wallMinX: 200, handleClear: false, wallClear: false), .notFound)
+    }
+
+    func testCloseRefusalDefaultsToClear() {
+        XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200))
+    }
+
+    func testCrowdedCloseIsNeverRetried() {
+        XCTAssertFalse(shouldRetryClose(refusal: .crowded, sinceOpen: 0.5, retriedFor: 0))
+    }
+
+    func testChooseDisplayPrefersClearThenWallThenNil() {
+        XCTAssertEqual(chooseDisplay([(true, false), (true, true)])?.index, 1)
+        XCTAssertEqual(chooseDisplay([(true, false), (true, true)])?.trusted, true)
+        XCTAssertEqual(chooseDisplay([(true, false)])?.index, 0)
+        XCTAssertEqual(chooseDisplay([(true, false)])?.trusted, false)
+        XCTAssertNil(chooseDisplay([(false, false)]))
+        XCTAssertNil(chooseDisplay([]))
+    }
+
+    func testStackedHandleFromTheNotchedMenuBarIsNotClear() {
+        // Claude, Finicky, CleanShot X, Google Drive, Tinycast and `[` stacked behind the notch.
+        let stacked = [1182, 1184, 1188, 1190, 1196].map { MenuBarSlot(minX: CGFloat($0), width: 22) }
+        let handle = MenuBarSlot(minX: 1198, width: 18)
+        XCTAssertFalse(isClear(handle, of: stacked))
+        XCTAssertTrue(isClear(MenuBarSlot(minX: 1304, width: 22), of: stacked + [handle]))
+    }
+
     func testSlotsWithRolesAreKept() {
         // macOS 27.2: one group per slot, all with a role.
         let frames = [CGRect(x: 0, y: 0, width: 25, height: 30), CGRect(x: 30, y: 0, width: 23, height: 30)]

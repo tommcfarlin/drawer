@@ -246,6 +246,8 @@ final class StatusBarController: NSObject {
     /// the main thread and `completion` reports the final result; opening never reads it.
     @discardableResult
     func setState(_ newState: DrawerState, userInitiated: Bool = true, completion: ((Bool) -> Void)? = nil) -> Bool {
+        // A refusal from an earlier (say, launch) attempt must never surface on a later click.
+        if userInitiated { refusalNotice = nil }
         guard !isNoOp(current: state, requested: newState, userInitiated: userInitiated) else {
             completion?(true)
             return true
@@ -293,7 +295,10 @@ final class StatusBarController: NSObject {
                 return
             }
             let found = drawerDisplay(in: displays)
-            let refusal = closeRefusal(handleMinX: found?.slot(for: handleItem)?.minX, wallMinX: found?.slot(for: wallItem)?.minX)
+            let refusal = closeRefusal(
+                handleMinX: found?.display.slot(for: handleItem)?.minX, wallMinX: found?.display.slot(for: wallItem)?.minX,
+                handleClear: found?.handleClear ?? true, wallClear: found?.wallClear ?? true
+            )
             if shouldRetryClose(
                 refusal: refusal,
                 sinceOpen: lastOpenedAt.map { Date().timeIntervalSince($0) },
@@ -310,14 +315,23 @@ final class StatusBarController: NSObject {
         return true
     }
 
-    /// The display where both brackets are in the menu bar itself, not stacked in the
-    /// overflow menu beside a notch.
-    private func drawerDisplay(in displays: [MenuBarLayout.Display]) -> MenuBarLayout.Display? {
-        displays.first { display in
-            guard let handle = display.slot(for: handleItem), let wall = display.slot(for: wallItem) else { return false }
+    /// The display to read the drawer from, and whether both brackets are in the menu bar
+    /// itself (`trusted`), not stacked in the overflow menu beside a notch. When none
+    /// qualifies it falls back to a display with the wall, untrusted.
+    private func drawerDisplay(in displays: [MenuBarLayout.Display]) -> (display: MenuBarLayout.Display, trusted: Bool, handleClear: Bool, wallClear: Bool)? {
+        func clear(_ display: MenuBarLayout.Display) -> (handle: Bool, wall: Bool)? {
+            guard let handle = display.slot(for: handleItem), let wall = display.slot(for: wallItem) else { return nil }
             let others = display.slots.map(\.slot)
-            return isClear(handle, of: others.filter { $0 != handle }) && isClear(wall, of: others.filter { $0 != wall })
-        } ?? displays.first { $0.slot(for: wallItem) != nil }
+            return (isClear(handle, of: others.filter { $0 != handle }), isClear(wall, of: others.filter { $0 != wall }))
+        }
+        let candidates = displays.map { display -> (hasWall: Bool, bothClear: Bool) in
+            let flags = clear(display)
+            return (display.slot(for: wallItem) != nil, flags.map { $0.handle && $0.wall } ?? false)
+        }
+        guard let chosen = chooseDisplay(candidates) else { return nil }
+        let display = displays[chosen.index]
+        let flags = clear(display)
+        return (display, chosen.trusted, flags?.handle ?? true, flags?.wall ?? true)
     }
 
     /// Applies a state change on the main thread. `displays` is the menu bar as read for a
@@ -326,17 +340,25 @@ final class StatusBarController: NSObject {
         var handleMinX = handleItem.button?.window?.frame.minX
         var wallMinX = wallItem.button?.window?.frame.minX
         var drawerDisplay: MenuBarLayout.Display?
+        var handleClear = true
+        var wallClear = true
         if let displays {
-            drawerDisplay = self.drawerDisplay(in: displays)
+            let chosen = self.drawerDisplay(in: displays)
+            drawerDisplay = chosen?.display
+            handleClear = chosen?.handleClear ?? true
+            wallClear = chosen?.wallClear ?? true
             handleMinX = drawerDisplay?.slot(for: handleItem)?.minX
             wallMinX = drawerDisplay?.slot(for: wallItem)?.minX
         }
         Self.log.debug("setState \(newState.rawValue, privacy: .public) handle=\(String(describing: handleMinX), privacy: .public) wall=\(String(describing: wallMinX), privacy: .public)")
-        if newState == .closed, let refusal = closeRefusal(handleMinX: handleMinX, wallMinX: wallMinX) {
+        if newState == .closed, let refusal = closeRefusal(handleMinX: handleMinX, wallMinX: wallMinX, handleClear: handleClear, wallClear: wallClear) {
             switch refusal {
             case .misplaced:
                 Self.log.notice("Refused to close: the handle is not left of the wall")
                 refusalNotice = Self.misplacedHandleNotice
+            case .crowded:
+                Self.log.notice("Refused to close: a bracket is stacked under other icons (the menu bar is too full)")
+                refusalNotice = Self.crowdedNotice
             case .notFound:
                 Self.log.notice("Refused to close: couldn't find the handle or the wall in the menu bar")
                 refusalNotice = Self.slotsNotFoundNotice
@@ -400,6 +422,7 @@ final class StatusBarController: NSObject {
 
     private static let menuBarFullNotice = String(localized: "The Menu Bar Is Too Full to Close the Drawer")
     private static let misplacedHandleNotice = String(localized: "Move [ to the Left of ] to Use the Drawer")
+    private static let crowdedNotice = String(localized: "Make Room in the Menu Bar, Then Close the Drawer Again")
     private static let slotsNotFoundNotice = String(localized: "Can't Find the Drawer in the Menu Bar")
     private static let accessibilityNotice = String(localized: "Allow Drawer in Accessibility Settings to Close the Drawer")
     private static let unavailableNotice = String(localized: "This Version of macOS Can't Hide Menu Bar Icons")
