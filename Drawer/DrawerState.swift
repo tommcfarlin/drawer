@@ -497,6 +497,13 @@ func allowlistNeedsRefresh(allowed: Set<String>, running: [String], hidden: Set<
     running.contains { !hidden.contains($0) && !allowed.contains($0) }
 }
 
+/// Whether the clocks must be looked up with their own menu bar walk. A close's read
+/// already finds them (one per display); walk again only when it didn't read them all,
+/// when nothing was read, or when the displays changed.
+func shouldWalkForClocks(cached: Int, displays: Int, displaysChanged: Bool) -> Bool {
+    displaysChanged || displays == 0 || cached < displays
+}
+
 // MARK: - Notification Center pass-through (macOS 27)
 
 /// While the drawer is closed on macOS 27, the menu bar allowlist blocks Notification

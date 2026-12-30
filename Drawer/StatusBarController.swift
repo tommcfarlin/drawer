@@ -80,6 +80,9 @@ final class StatusBarController: NSObject {
     /// the clock are watched for and passed through (see **Notification Center** below).
     private var clockMonitor: Any?
     private var clocks: [MenuBarLayout.Clock] = []
+    /// The clocks, and the number of displays, that the close read just found. Used once
+    /// by `startWatchingClock`, so a close needs only one menu bar walk.
+    private var closeReadClocks: (clocks: [MenuBarLayout.Clock], displays: Int)?
     private var passThrough: PassThroughPhase = .idle
     private var passThroughTimer: Timer?
     private var passThroughClock: MenuBarLayout.Clock?
@@ -369,6 +372,7 @@ final class StatusBarController: NSObject {
             handleMinX = drawerDisplay?.slot(for: handleItem)?.minX
             wallMinX = drawerDisplay?.slot(for: wallItem)?.minX
         }
+        closeReadClocks = displays.map { ($0.compactMap(\.clock), $0.count) }
         if let displays {
             lastStackedCount = stackedSlotCount((drawerDisplay ?? displays.first)?.slots.map(\.slot) ?? [])
             updateLabels()
@@ -764,7 +768,15 @@ final class StatusBarController: NSObject {
 
     private func startWatchingClock() {
         guard allowlistMenuBar, clockMonitor == nil else { return }
-        refreshClocks()
+        // The close read already walked the menu bar; look again only if it missed a clock.
+        let read = closeReadClocks
+        closeReadClocks = nil
+        if let read, !shouldWalkForClocks(cached: read.clocks.count, displays: read.displays, displaysChanged: false) {
+            clocks = read.clocks
+            Self.log.debug("found \(read.clocks.count, privacy: .public) clock(s) in the close read")
+        } else {
+            refreshClocks()
+        }
         clockMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
             MainActor.assumeIsolated { self?.mouseDown(at: NSEvent.mouseLocation) }
         }
