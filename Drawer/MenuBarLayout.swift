@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// Reads the macOS 27 menu bar through Accessibility, to find which apps' icons are in
 /// the drawer. From macOS 27, `MenuBarAgent` draws each display's menu bar as one window,
@@ -11,6 +12,9 @@ enum MenuBarLayout {
     struct Display {
         let frame: CGRect
         let slots: [Slot]
+        /// The clock on this display, found by the same walk (only among slots the menu
+        /// bar agent owns). Nil if it wasn't found; `clocks()` then looks again.
+        var clock: Clock?
 
         /// The slot for one of Drawer's items, matched by its window's width.
         func slot(for item: NSStatusItem) -> MenuBarSlot? {
@@ -28,6 +32,7 @@ enum MenuBarLayout {
 
     static let agentBundleID = "com.apple.MenuBarAgent"
     private static let messagingTimeout: Float = 0.5
+    private static let log = Logger(subsystem: "co.pressware.drawer", category: "state")
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -50,6 +55,8 @@ enum MenuBarLayout {
         let element = AXUIElementCreateApplication(agent.processIdentifier)
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
         let ownPID = ProcessInfo.processInfo.processIdentifier
+        let agentPID = agent.processIdentifier
+        log.debug("menu bar walk: displays")
 
         var seen: [CGRect] = []
         return read(element, [kAXChildrenAttribute]).children.compactMap { window -> Display? in
@@ -59,19 +66,26 @@ enum MenuBarLayout {
             // macOS 27.0 lists each system slot twice (a plain element and a group with
             // the same frame); 27.2 lists one group per slot, with a role. Keep one per frame.
             // Each slot's frame, role and children come back in one call.
-            let candidates = windowAttributes.children.compactMap { element -> (attributes: Attributes, frame: CGRect, noRole: Bool)? in
-                let attributes = read(element)
+            let candidates = windowAttributes.children.compactMap { element -> (element: AXUIElement, attributes: Attributes, frame: CGRect, noRole: Bool)? in
+                let attributes = read(element, defaultAttributes + [kAXIdentifierAttribute])
                 guard let slotFrame = attributes.frame else { return nil }
-                return (attributes, slotFrame, (attributes.role ?? "").isEmpty)
+                return (element, attributes, slotFrame, (attributes.role ?? "").isEmpty)
             }
             let keep = slotIndicesToKeep(frames: candidates.map(\.frame), hasNoRole: candidates.map(\.noRole))
+            var clock: Clock?
             let slots = keep.compactMap { i -> Slot? in
                 guard let host = candidates[i].attributes.children.first else { return nil }
                 var pid: pid_t = 0
                 AXUIElementGetPid(host, &pid)
+                // The clock is a system item, so only the agent's own slots can hold it;
+                // stop at the first match. Drawer's and other apps' slots are never searched.
+                if clock == nil, pid == agentPID,
+                   let found = descendant(of: candidates[i].element, attributes: candidates[i].attributes, identifier: clockIdentifier, depth: 3) {
+                    clock = Clock(element: found, frame: candidates[i].frame)
+                }
                 return Slot(slot: MenuBarSlot(minX: candidates[i].frame.minX, width: candidates[i].frame.width), owner: pid, isDrawers: pid == ownPID)
             }
-            return Display(frame: windowFrame, slots: slots)
+            return Display(frame: windowFrame, slots: slots, clock: clock)
         }
     }
 
@@ -91,6 +105,7 @@ enum MenuBarLayout {
     }
 
     private static func readClocks() -> [Clock] {
+        log.debug("menu bar walk: clocks")
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID).first else { return [] }
         let element = AXUIElementCreateApplication(agent.processIdentifier)
         AXUIElementSetMessagingTimeout(element, messagingTimeout)

@@ -841,4 +841,24 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertFalse(shouldRetryPress(.open, sincePress: 5, alreadyRetried: false))
         XCTAssertFalse(shouldRetryPress(.idle, sincePress: 5, alreadyRetried: false))
     }
+
+    // MARK: - shouldWalkForClocks
+
+    func testNoClockWalkWhenTheCloseReadFoundThemAll() {
+        XCTAssertFalse(shouldWalkForClocks(cached: 1, displays: 1, displaysChanged: false))
+        XCTAssertFalse(shouldWalkForClocks(cached: 2, displays: 2, displaysChanged: false))
+    }
+
+    func testClockWalkWhenAClockWasNotFound() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 0, displays: 1, displaysChanged: false))
+        XCTAssertTrue(shouldWalkForClocks(cached: 1, displays: 2, displaysChanged: false))
+    }
+
+    func testClockWalkWhenDisplaysChanged() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 1, displays: 1, displaysChanged: true))
+    }
+
+    func testClockWalkWhenNothingWasRead() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 0, displays: 0, displaysChanged: false))
+    }
 }
