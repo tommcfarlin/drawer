@@ -204,6 +204,36 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertFalse(shouldForgetHiddenApps(newState: .closed, userInitiated: false))
     }
 
+    // MARK: - stackedSlotCount, crowdedHint
+
+    private func slots(_ xs: [(CGFloat, CGFloat)]) -> [MenuBarSlot] { xs.map { MenuBarSlot(minX: $0.0, width: $0.1) } }
+
+    func testStackedSlotsAreCountedFromARealDump() {
+        // Six icons piled up beside the notch, within a few points of each other.
+        let stacked = slots([(1182, 30), (1184, 30), (1188, 30), (1190, 30), (1196, 30), (1198, 30)])
+        XCTAssertEqual(stackedSlotCount(stacked), 6)
+        XCTAssertEqual(stackedSlotCount(stacked + slots([(1304, 22)])), 6)
+    }
+
+    func testSlotsEndToEndAreNotStacked() {
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (130, 30), (160, 22)])), 0)
+        XCTAssertEqual(stackedSlotCount([]), 0)
+    }
+
+    func testOverlapWithinToleranceIsNotStackedButMoreIs() {
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (129, 30)])), 0)
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (125, 30)])), 2)
+    }
+
+    func testCrowdedHintIsEmptyForZeroAndWordsOtherwise() {
+        XCTAssertTrue(crowdedHint(stackedCount: 0, drawerIsOpen: true).isEmpty)
+        XCTAssertTrue(crowdedHint(stackedCount: 0, drawerIsOpen: false).isEmpty)
+        let open = crowdedHint(stackedCount: 6, drawerIsOpen: true)
+        XCTAssertEqual(open.count, 2)
+        XCTAssertTrue(open.allSatisfy { !$0.isEmpty })
+        XCTAssertTrue(crowdedHint(stackedCount: 6, drawerIsOpen: false)[0].hasPrefix("When Open"))
+    }
+
     // MARK: - per-display handle position
 
     func testDisplaySignatureBuiltInAlone() {

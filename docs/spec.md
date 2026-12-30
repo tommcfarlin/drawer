@@ -175,6 +175,8 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `shouldBackUp(trusted:derivedFromFrame:)` | back up only a menu-bar-saved position from a trusted close |
 | `migratedHandleBackups(old:signature:map:)` | moves the old backup into the current setup's entry, never over an existing one |
 | `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
+| `stackedSlotCount(_:)` | how many slots overlap another by more than `isClear`'s tolerance |
+| `crowdedHint(stackedCount:drawerIsOpen:)` | the dimmed menu/tooltip lines for a crowded macOS 27 menu bar; none for 0; never names icons |
 | `hiddenAppsToSave(new:saved:trusted:restoring:)` | what to write to the saved list after a close, or nil to leave it: nil when untrusted; nil for a restore that would empty a non-empty list; else the new set |
 | `shouldForgetHiddenApps(newState:userInitiated:)` | delete the saved list only for an open you ask for |
 | `allowedAppsOnRefresh(previous:running:hidden:)` | each refresh extends the allowlist with the apps already on it, so a helper that quits and restarts needs no new assertion; opening clears the set |
@@ -306,6 +308,10 @@ No permission-free fix can reveal hidden icons: the notch hides a leftmost run, 
 
 On every state change (0.4 s later, retrying up to five times, 0.4 s apart, while positions are still unknown), each time the menu opens, and on `NSApplication.didChangeScreenParametersNotification`. There's no polling. A tooltip can be briefly stale after you ⌘-drag icons; opening the menu or changing state refreshes it.
 
+### Crowded menu bar on macOS 27 (0.5.0)
+
+macOS 27 has no window list to measure, but the Accessibility slots from a close read show icons stacked on top of each other (`stackedSlotCount`), and icons macOS dropped have no slot at all, so the hint says "some icons" and never names them. Each close read (including a refused one) stores the count for the chosen display in memory (`lastStackedCount`); opening reads nothing and adds no read, and a display change forgets it. `crowdedHint(stackedCount:drawerIsOpen:)` gives the dimmed menu lines (shown only when no refusal notice is) and the first line goes in the tooltip of `]`. Nothing opens or closes by itself. The wording differs from the refusal notice ("Make Room in the Menu Bar, Then Close the Drawer Again"). A hint without a close attempt would need a background read after an open; that was decided against.
+
 ## Persistence
 
 | Key | Store | Type | Default | Purpose |
@@ -358,7 +364,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 
 - **macOS 27: AirDrop, Focus, and Now Playing hide while closed,** under any allowlist tried.
 - **macOS 27: private API.** The allowlist is undocumented; a macOS update could remove it (Drawer then refuses to close).
-- **macOS 27: no notch hint.** It measured the window list, which is empty on macOS 27.
+- **macOS 27: no notch measurement.** The window list is empty on macOS 27, so the notch hint is replaced by the crowded-menu-bar hint (see Notch), which only knows what the last close attempt read.
 
 - **Notch hint can be briefly stale:** it's refreshed on state changes, menu opens, and display changes, not while you ⌘-drag icons.
 
@@ -382,7 +388,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (138):
+Unit tests (142):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -394,6 +400,7 @@ Unit tests (138):
 - Notch: `notchFit` for partly hidden (with tolerance), all fit, none fit, wall hidden, closed with the front showing or hidden, unknown wall; right-edge offsets round-trip across displays; `worst` picks the most serious result.
 - `closeRefusal` crowded, ordering and defaults; a crowded close is never retried; `chooseDisplay`; a stacked bracket from the notched menu bar is not clear.
 - `displaySignature`, `handleSeed`, `shouldBackUp` and `migratedHandleBackups` (per-display handle position).
+- `stackedSlotCount` (the real six stacked slots, end to end, tolerance) and `crowdedHint`.
 - `hiddenAppsToSave` (untrusted, smaller, empty, restoring) and `shouldForgetHiddenApps`.
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
