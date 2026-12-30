@@ -173,6 +173,47 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertEqual(allowedApps(running: ["a", "new"], hidden: hidden), ["new"])
     }
 
+    // MARK: - per-display handle position
+
+    func testDisplaySignatureBuiltInAlone() {
+        XCTAssertEqual(displaySignature(screens: [(1512, 982, true)]), "1512x982b")
+    }
+
+    func testDisplaySignatureIsSortedAndOrderIndependent() {
+        let a = displaySignature(screens: [(2560, 1440, false), (1512, 982, true)])
+        XCTAssertEqual(a, "1512x982b,2560x1440")
+        XCTAssertEqual(a, displaySignature(screens: [(1512, 982, true), (2560, 1440, false)]))
+    }
+
+    func testDisplaySignatureEmptyAndTwinExternals() {
+        XCTAssertEqual(displaySignature(screens: []), "")
+        XCTAssertEqual(displaySignature(screens: [(2560, 1440, false)]), displaySignature(screens: [(2560, 1440, false)]))
+    }
+
+    func testHandleSeedSetsForAKnownSetup() {
+        XCTAssertEqual(handleSeed(signature: "A", map: ["A": 1164], current: 578), .set(1164))
+        XCTAssertEqual(handleSeed(signature: "A", map: ["A": 1164], current: nil), .set(1164))
+    }
+
+    func testHandleSeedKeepsForAnUnknownSetup() {
+        XCTAssertEqual(handleSeed(signature: "B", map: ["A": 1164], current: 578), .keep)
+        XCTAssertEqual(handleSeed(signature: "B", map: [:], current: nil), .keep)
+    }
+
+    func testShouldBackUpOnlyTrustedMenuBarPositions() {
+        XCTAssertTrue(shouldBackUp(trusted: true, derivedFromFrame: false))
+        XCTAssertFalse(shouldBackUp(trusted: true, derivedFromFrame: true))
+        XCTAssertFalse(shouldBackUp(trusted: false, derivedFromFrame: false))
+        XCTAssertFalse(shouldBackUp(trusted: false, derivedFromFrame: true))
+    }
+
+    func testMigratedHandleBackups() {
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "A", map: [:]), ["A": 1164])
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "A", map: ["A": 500]), ["A": 500])
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "B", map: ["A": 500]), ["A": 500, "B": 1164])
+        XCTAssertEqual(migratedHandleBackups(old: nil, signature: "A", map: ["A": 500]), ["A": 500])
+    }
+
     // MARK: - handleSeedPosition
 
     func testHandleKeepsTheMenuBarsPositionWhenItHasOne() {

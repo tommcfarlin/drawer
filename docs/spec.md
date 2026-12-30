@@ -99,7 +99,7 @@ This technique uses only public API and needs no permissions. It's the same basi
 5. **Close:** activate an assertion allowing `allowedApps(running:hidden:)` (every running app except those), hide the handle (`isVisible = false`; it comes back to the same spot), and set the wall's image to the archive box. The archive box bounces on the wall. The front is never shown on macOS 27.
 6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
 7. **Across launches:** the hidden bundle IDs are saved (`DrawerHiddenApps` in `UserDefaults`) when the drawer closes and cleared when it opens. When Drawer restores a closed drawer at launch, it hides those apps too (`hiddenAppsOnClose`), because a login-item app may not have started yet and so isn't between the brackets. A close you ask for starts the set fresh. An app that was never in the drawer still shows when it launches.
-8. **The handle's position (macOS 27):** the handle is hidden while closed, and the menu bar discards the position of an item it remembers as hidden. Before hiding it, Drawer copies its position (`DrawerHandleSavedPosition`). At launch, it forgets the hidden flag and, if the menu bar has no position, writes the copy back, as it does for the front.
+8. **The handle's position (macOS 27):** the handle is hidden while closed, and the menu bar discards the position of an item it remembers as hidden. Before hiding it, Drawer copies its position into a map with one entry per display setup (`DrawerHandleSavedPositions`, keyed by `displaySignature`: each display's size in points, `b` if built in, sorted). It only copies a position the menu bar itself saved and only on a close that read a clear layout (`shouldBackUp`; a position worked out from the handle's frame is never copied). At launch, it forgets the hidden flag and, if the current setup has an entry, writes it over the menu bar's (global) position (`handleSeed`); an unknown setup is left alone. The old single `DrawerHandleSavedPosition` is moved into the current setup's entry once (`migratedHandleBackups`), then removed. A display change while Drawer runs doesn't reseed.
 9. **Threading:** every read of the menu bar through Accessibility (`MenuBarLayout.displays()` and `clocks()`) runs on `accessibilityQueue`, never on the main thread. Opening the drawer reads nothing. A close reads the layout in the background, then finishes on the main thread. If the drawer changed while the read ran, or a launch restore finds that you already opened or closed it, the newer change wins. A second click while a close read is running does nothing.
 7. **Open:** invalidate the assertion, show the handle, and restore `]`.
 8. **Launch:** restoring waits until the handle's and wall's slots are found and stop moving (not AppKit frames). Without Accessibility, Drawer opens.
@@ -169,7 +169,11 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `owners(between:and:in:)` | Owners of slots between the handle and the wall, in order, each once |
 | `allowedApps(running:hidden:)` | Running bundle IDs minus the drawer's, each once |
 | `allowlistNeedsRefresh(allowed:running:hidden:)` | `true` if a running app outside the drawer isn't on the allowlist yet |
-| `handleSeedPosition(current:backup:)` | the handle's position to restore at launch: the menu bar's own, else Drawer's backup |
+| `handleSeedPosition(current:backup:)` | the old single-backup rule (`current ?? backup`); no longer used by the app |
+| `displaySignature(screens:)` | the display setup's name: sorted `WxH` (+`b` if built in), comma-joined |
+| `handleSeed(signature:map:current:)` | `.set` the setup's saved position, or `.keep` for an unknown setup |
+| `shouldBackUp(trusted:derivedFromFrame:)` | back up only a menu-bar-saved position from a trusted close |
+| `migratedHandleBackups(old:signature:map:)` | moves the old backup into the current setup's entry, never over an existing one |
 | `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
 | `allowedAppsOnRefresh(previous:running:hidden:)` | each refresh extends the allowlist with the apps already on it, so a helper that quits and restarts needs no new assertion; opening clears the set |
 | `closeRefusal(handleMinX:wallMinX:handleClear:wallClear:)` | `.notFound`, then `.crowded` (a bracket stacked; the flags default to true), then `.misplaced`, else nil |
@@ -308,6 +312,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 | `notchVisibleWhenOpen` | `UserDefaults` | Int | — | Drawer icons that fit beside the notch when last measured open |
 | `notchDisplays` | `UserDefaults` | String | — | Notched displays that measurement applies to |
 | `NSStatusItem Preferred Position DrawerHandle` | `UserDefaults` (managed by AppKit) | Number | — | Where the user dragged `[` |
+| `DrawerHandleSavedPositions` | `UserDefaults` (written by Drawer) | Dictionary `[display setup: Double]` | — | Drawer's copy of `[`'s position per display setup (replaces `DrawerHandleSavedPosition`) |
 | `NSStatusItem Preferred Position DrawerWall` | `UserDefaults` (managed by AppKit; recorded by Drawer if missing) | Number | — | Where `]` is |
 | `NSStatusItem Preferred Position DrawerFront` | `UserDefaults` (written by Drawer before showing the front) | Number | — | Puts the closed drawer just right of the wall |
 | `migratedFromSandbox` | `UserDefaults` | Bool | — | Settings were copied from the 0.2.0 sandbox container |
@@ -375,7 +380,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (125):
+Unit tests (132):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -386,6 +391,7 @@ Unit tests (125):
 - Notch: `notchHint` for all fit (none), many/one/zero visible, and the outside-doesn't-fit warning; the warning outranks partly hidden.
 - Notch: `notchFit` for partly hidden (with tolerance), all fit, none fit, wall hidden, closed with the front showing or hidden, unknown wall; right-edge offsets round-trip across displays; `worst` picks the most serious result.
 - `closeRefusal` crowded, ordering and defaults; a crowded close is never retried; `chooseDisplay`; a stacked bracket from the notched menu bar is not clear.
+- `displaySignature`, `handleSeed`, `shouldBackUp` and `migratedHandleBackups` (per-display handle position).
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
 - `bracketRects`: edges on the pixel grid at 1x and 2x; 2px stroke at 1x and 2pt at 2x; `]` mirrors `[`; always inside the canvas.

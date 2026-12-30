@@ -23,6 +23,9 @@ final class StatusBarController: NSObject {
     private static let handleVisibilityKey = "NSStatusItem VisibleCC DrawerHandle"
     /// Drawer's own copy of the handle's position (see `handleSeedPosition`).
     private static let handleBackupKey = "DrawerHandleSavedPosition"
+    /// One copy per display setup: `[displaySignature: position]`. The old single key
+    /// above is migrated into the current setup's entry once, then removed.
+    private static let handleBackupsKey = "DrawerHandleSavedPositions"
     /// The bundle IDs hidden by the last close (macOS 27), kept across launches.
     private static let hiddenAppsKey = "DrawerHiddenApps"
     private static let animationsOffKey = "DrawerAnimationsOff"
@@ -54,6 +57,9 @@ final class StatusBarController: NSObject {
     private var lastOpenedAt: Date?
     /// Why the last close was refused, for the menu that explains it.
     private var refusalNotice: String?
+    /// Whether the close being applied came from a read with both brackets clear. Set by
+    /// `finishChange`; false for any path that didn't read the menu bar.
+    private var closeIsTrusted = false
 
     /// macOS 27 and later: the drawer's apps are hidden with the menu bar's allowlist
     /// (see **Allowlist** below), found with Accessibility.
@@ -342,9 +348,11 @@ final class StatusBarController: NSObject {
         var drawerDisplay: MenuBarLayout.Display?
         var handleClear = true
         var wallClear = true
+        var trusted = false
         if let displays {
             let chosen = self.drawerDisplay(in: displays)
             drawerDisplay = chosen?.display
+            trusted = chosen?.trusted ?? false
             handleClear = chosen?.handleClear ?? true
             wallClear = chosen?.wallClear ?? true
             handleMinX = drawerDisplay?.slot(for: handleItem)?.minX
@@ -374,6 +382,7 @@ final class StatusBarController: NSObject {
             )
             UserDefaults.standard.set(hiddenApps.sorted(), forKey: Self.hiddenAppsKey)
         }
+        closeIsTrusted = trusted
         changeGeneration += 1
         state = newState
         if newState == .open { lastOpenedAt = Date() }
@@ -547,31 +556,49 @@ final class StatusBarController: NSObject {
         defaults.set(seeded, forKey: frontPositionKey)
     }
 
+    private static func currentDisplaySignature() -> String {
+        displaySignature(screens: NSScreen.screens.map { screen in
+            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+            return (Int(screen.frame.width), Int(screen.frame.height), id.map { CGDisplayIsBuiltin($0) != 0 } ?? false)
+        })
+    }
+
     /// Like the front, the handle is remembered as hidden when Drawer quits with the drawer
     /// closed (macOS 27), and the menu bar then discards its position. Forget that flag
-    /// and put the position back from Drawer's own copy if the menu bar has lost it.
+    /// and put the position back from Drawer's own copy for this display setup. The menu
+    /// bar's key is global, so a saved setup overwrites it; an unknown setup is left alone.
     private static func seedHandlePosition() {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: handleVisibilityKey)
-        guard let position = handleSeedPosition(
-            current: defaults.object(forKey: handlePositionKey) as? Double,
-            backup: defaults.object(forKey: handleBackupKey) as? Double
-        ) else { return }
-        defaults.set(position, forKey: handlePositionKey)
+        let signature = currentDisplaySignature()
+        var map = defaults.dictionary(forKey: handleBackupsKey) as? [String: Double] ?? [:]
+        if defaults.object(forKey: handleBackupKey) != nil {
+            map = migratedHandleBackups(old: defaults.object(forKey: handleBackupKey) as? Double, signature: signature, map: map)
+            defaults.set(map, forKey: handleBackupsKey)
+            defaults.removeObject(forKey: handleBackupKey)
+        }
+        if case .set(let position) = handleSeed(signature: signature, map: map, current: defaults.object(forKey: handlePositionKey) as? Double) {
+            defaults.set(position, forKey: handlePositionKey)
+        }
     }
 
     /// Called just before the handle is hidden, while the menu bar still has its position.
-    private func backUpHandlePosition() {
+    /// `trusted` is whether this close read a clear layout (see `chooseDisplay`).
+    private func backUpHandlePosition(trusted: Bool) {
         let defaults = UserDefaults.standard
         var position = defaults.object(forKey: Self.handlePositionKey) as? Double
+        var derivedFromFrame = false
         // The menu bar only saves a position after someone drags the item, so work it
         // out from where the handle is now (recording it doesn't move the handle).
         if position == nil, let window = handleItem.button?.window, let screen = window.screen {
             position = preferredPosition(itemMaxX: window.frame.maxX, screenMaxX: screen.frame.maxX)
+            derivedFromFrame = true
             defaults.set(position, forKey: Self.handlePositionKey)
         }
-        guard let position else { return }
-        defaults.set(position, forKey: Self.handleBackupKey)
+        guard let position, shouldBackUp(trusted: trusted, derivedFromFrame: derivedFromFrame) else { return }
+        var map = defaults.dictionary(forKey: Self.handleBackupsKey) as? [String: Double] ?? [:]
+        map[Self.currentDisplaySignature()] = position
+        defaults.set(map, forKey: Self.handleBackupsKey)
     }
 
     /// Positions only order correctly against other saved positions, so make sure the
@@ -634,7 +661,7 @@ final class StatusBarController: NSObject {
         switch state {
         case .closed:
             refreshRestriction(causedByUserChange: true)
-            backUpHandlePosition()
+            backUpHandlePosition(trusted: closeIsTrusted)
             handleItem.isVisible = false
             startWatchingClock()
         case .open:
