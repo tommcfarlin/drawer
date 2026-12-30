@@ -173,6 +173,37 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertEqual(allowedApps(running: ["a", "new"], hidden: hidden), ["new"])
     }
 
+    // MARK: - hiddenAppsToSave, shouldForgetHiddenApps
+
+    func testAnUntrustedCloseNeverWritesTheList() {
+        XCTAssertNil(hiddenAppsToSave(new: ["a"], saved: ["a", "b", "c"], trusted: false, restoring: false))
+    }
+
+    func testATrustedCloseReplacesTheListEvenWhenSmaller() {
+        XCTAssertEqual(hiddenAppsToSave(new: ["a"], saved: ["a", "b", "c"], trusted: true, restoring: false), ["a"])
+    }
+
+    func testATrustedCloseMayEmptyTheList() {
+        XCTAssertEqual(hiddenAppsToSave(new: [], saved: ["a", "b"], trusted: true, restoring: false), [])
+    }
+
+    func testARestoringCloseNeverWritesAnEmptyListOverASavedOne() {
+        XCTAssertNil(hiddenAppsToSave(new: [], saved: ["a", "b"], trusted: true, restoring: true))
+        XCTAssertEqual(hiddenAppsToSave(new: [], saved: [], trusted: true, restoring: true), [])
+    }
+
+    func testARestoringCloseSavesTheUnionOfSavedAndNew() {
+        let new = hiddenAppsOnClose(inDrawer: ["c"], saved: ["a", "b"], restoring: true)
+        XCTAssertEqual(hiddenAppsToSave(new: new, saved: ["a", "b"], trusted: true, restoring: true), ["a", "b", "c"])
+    }
+
+    func testOnlyAnOpenYouAskForForgetsTheHiddenApps() {
+        XCTAssertTrue(shouldForgetHiddenApps(newState: .open, userInitiated: true))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .open, userInitiated: false))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .closed, userInitiated: true))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .closed, userInitiated: false))
+    }
+
     // MARK: - per-display handle position
 
     func testDisplaySignatureBuiltInAlone() {
