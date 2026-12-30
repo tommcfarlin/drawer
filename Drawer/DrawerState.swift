@@ -105,6 +105,23 @@ func hiddenAppsOnClose(inDrawer: [String], saved: [String], restoring: Bool) -> 
     restoring ? Set(inDrawer).union(saved) : Set(inDrawer)
 }
 
+/// What to write to the saved hidden-apps list after a close, or nil to leave it alone.
+/// Never replaces the list from an untrusted layout (see `chooseDisplay`). A close at
+/// launch never writes an empty list over a saved one. A trusted close you ask for may
+/// shrink the list, or empty it: that is your choice of what to hide.
+func hiddenAppsToSave(new: Set<String>, saved: [String], trusted: Bool, restoring: Bool) -> Set<String>? {
+    guard trusted else { return nil }
+    if restoring, new.isEmpty, !saved.isEmpty { return nil }
+    return new
+}
+
+/// Whether to delete the saved hidden-apps list when the menu bar is set to a state.
+/// Only an open you ask for forgets it: Drawer's own opens at launch (a refused restore,
+/// a menu bar that never settled, no Accessibility) must keep it for the next launch.
+func shouldForgetHiddenApps(newState: DrawerState, userInitiated: Bool) -> Bool {
+    newState == .open && userInitiated
+}
+
 /// The handle's position to put back at launch. The menu bar forgets the position of
 /// an item it remembers as hidden (macOS 27 hides the handle while closed), so Drawer
 /// keeps its own copy and uses it only when the menu bar has none.

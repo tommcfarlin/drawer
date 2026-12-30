@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- If Drawer opens itself at launch because it could not restore a closed drawer, it keeps the apps you had hidden so they stay hidden next time, and a close attempted while the menu bar is too crowded no longer replaces your saved list.
 - If your menu bar is too full and one of Drawer's brackets is hidden under other icons, such as beside the notch, closing the drawer now stops and asks you to make room, instead of silently hiding almost nothing.
 - Drawer now remembers where the left bracket goes for each display setup, so moving between a laptop screen and an external monitor no longer puts it in the wrong place.
 

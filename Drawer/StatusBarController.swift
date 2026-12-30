@@ -228,13 +228,17 @@ final class StatusBarController: NSObject {
             if placed, frames == previous {
                 setState(saved, userInitiated: false) { [weak self] changed in
                     // A refused close still has to put the menu bar in the open state.
-                    if !changed, let self { self.apply(self.state) }
+                    if !changed, let self {
+                        self.lastChangeWasUserInitiated = false
+                        self.apply(self.state)
+                    }
                 }
                 return
             }
             guard attempts < Self.restoreMaxAttempts else {
                 Self.log.notice("Menu bar items never settled; opening the drawer")
                 state = .open
+                lastChangeWasUserInitiated = false
                 apply(state)
                 UserDefaults.standard.set(state.rawValue, forKey: Self.stateKey)
                 return
@@ -380,7 +384,10 @@ final class StatusBarController: NSObject {
                 saved: UserDefaults.standard.stringArray(forKey: Self.hiddenAppsKey) ?? [],
                 restoring: !userInitiated
             )
-            UserDefaults.standard.set(hiddenApps.sorted(), forKey: Self.hiddenAppsKey)
+            let saved = UserDefaults.standard.stringArray(forKey: Self.hiddenAppsKey) ?? []
+            if let toSave = hiddenAppsToSave(new: hiddenApps, saved: saved, trusted: trusted, restoring: !userInitiated) {
+                UserDefaults.standard.set(toSave.sorted(), forKey: Self.hiddenAppsKey)
+            }
         }
         closeIsTrusted = trusted
         changeGeneration += 1
@@ -667,7 +674,9 @@ final class StatusBarController: NSObject {
         case .open:
             stopWatchingClock()
             hiddenApps = []
-            UserDefaults.standard.removeObject(forKey: Self.hiddenAppsKey)
+            if shouldForgetHiddenApps(newState: .open, userInitiated: lastChangeWasUserInitiated) {
+                UserDefaults.standard.removeObject(forKey: Self.hiddenAppsKey)
+            }
             allowedNow = []
             if let restriction { DRMenuBarRestriction.invalidate(restriction) }
             restriction = nil
