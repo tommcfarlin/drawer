@@ -74,6 +74,13 @@ final class StatusBarController: NSObject {
     /// The apps the newest assertion allows.
     private var allowedNow: Set<String> = []
     private var runningAppsObservation: NSKeyValueObservation?
+    /// A burst of launches (login, an update) is merged into one allowlist refresh.
+    private var lastRunningCount = 0
+    private var burstFirstEvent: Date?
+    private var burstLastEvent: Date?
+    private var pendingAllowlistRefresh: DispatchWorkItem?
+    private static let allowlistRefreshDelay: TimeInterval = 0.4
+    private static let allowlistRefreshMaxWait: TimeInterval = 2
     /// The item whose image is swapped out for a bounce.
     private var bouncingItem: NSStatusItem?
     /// While closed on macOS 27: the allowlist blocks Notification Center, so clicks on
@@ -173,7 +180,7 @@ final class StatusBarController: NSObject {
         // includes them.
         runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.refreshRestrictionIfNeeded() }
+                MainActor.assumeIsolated { self?.runningAppsChanged() }
             }
         }
     }
@@ -694,11 +701,13 @@ final class StatusBarController: NSObject {
     private func applyAllowlist(_ state: DrawerState) {
         switch state {
         case .closed:
+            lastRunningCount = NSWorkspace.shared.runningApplications.count
             refreshRestriction(causedByUserChange: true)
             backUpHandlePosition(trusted: closeIsTrusted)
             handleItem.isVisible = false
             startWatchingClock()
         case .open:
+            cancelPendingAllowlistRefresh()
             stopWatchingClock()
             hiddenApps = []
             if shouldForgetHiddenApps(newState: .open, userInitiated: lastChangeWasUserInitiated) {
@@ -746,6 +755,51 @@ final class StatusBarController: NSObject {
             return
         }
         restriction = token
+    }
+
+    /// The running apps changed. Quits are skipped by count (no array is built); a possible
+    /// launch restarts a short timer, so a burst of launches refreshes once. The timer
+    /// can't run past `allowlistRefreshMaxWait` from the first launch of the burst.
+    private func runningAppsChanged() {
+        guard allowlistMenuBar, state == .closed else { return }
+        let count = NSWorkspace.shared.runningApplications.count
+        defer { lastRunningCount = count }
+        guard count >= lastRunningCount else { return }
+        let now = Date()
+        let first = burstFirstEvent ?? now
+        burstFirstEvent = first
+        burstLastEvent = now
+        pendingAllowlistRefresh?.cancel()
+        let wait = max(0, min(Self.allowlistRefreshDelay, Self.allowlistRefreshMaxWait - now.timeIntervalSince(first)))
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.firePendingAllowlistRefresh() }
+        }
+        pendingAllowlistRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    private func firePendingAllowlistRefresh() {
+        guard let first = burstFirstEvent, let last = burstLastEvent else { return }
+        let now = Date()
+        let decision = debounceDecision(
+            sinceFirstEvent: now.timeIntervalSince(first), sinceLastEvent: now.timeIntervalSince(last),
+            delay: Self.allowlistRefreshDelay, maxWait: Self.allowlistRefreshMaxWait
+        )
+        guard decision == .fire else {
+            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.firePendingAllowlistRefresh() } }
+            pendingAllowlistRefresh = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
+            return
+        }
+        cancelPendingAllowlistRefresh()
+        refreshRestrictionIfNeeded()
+    }
+
+    private func cancelPendingAllowlistRefresh() {
+        pendingAllowlistRefresh?.cancel()
+        pendingAllowlistRefresh = nil
+        burstFirstEvent = nil
+        burstLastEvent = nil
     }
 
     /// Helpers and services come and go all the time; only an app that isn't allowed yet
