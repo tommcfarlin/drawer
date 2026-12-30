@@ -512,6 +512,12 @@ func debounceDecision(sinceFirstEvent: TimeInterval, sinceLastEvent: TimeInterva
     sinceLastEvent >= delay || sinceFirstEvent >= maxWait ? .fire : .wait
 }
 
+/// Whether a running clock lookup should stop and be thrown away: someone is waiting on a
+/// close or restore read, or the result is already stale because the displays changed.
+func shouldAbandonClockRefresh(closeOrRestoreQueued: Bool, displaysChangedSince: Bool) -> Bool {
+    closeOrRestoreQueued || displaysChangedSince
+}
+
 // MARK: - Notification Center pass-through (macOS 27)
 
 /// While the drawer is closed on macOS 27, the menu bar allowlist blocks Notification

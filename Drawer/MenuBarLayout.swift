@@ -100,11 +100,13 @@ enum MenuBarLayout {
 
     /// The clock on every display's menu bar. Slow (up to a few seconds), so call it off
     /// the main thread and keep the result.
-    static func clocks() -> [Clock] {
-        Perf.interval("clocks") { readClocks() }
+    /// `shouldContinue` is asked between windows and slots; when it says no, the walk stops
+    /// and returns what it has (the caller should discard it).
+    static func clocks(shouldContinue: () -> Bool = { true }) -> [Clock] {
+        Perf.interval("clocks") { readClocks(shouldContinue) }
     }
 
-    private static func readClocks() -> [Clock] {
+    private static func readClocks(_ shouldContinue: () -> Bool) -> [Clock] {
         log.debug("menu bar walk: clocks")
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID).first else { return [] }
         let element = AXUIElementCreateApplication(agent.processIdentifier)
@@ -112,10 +114,12 @@ enum MenuBarLayout {
         var seen: [CGRect] = []
         var found: [Clock] = []
         for window in read(element, [kAXChildrenAttribute]).children {
+            guard shouldContinue() else { return found }
             let windowAttributes = read(window, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
             guard let windowFrame = windowAttributes.frame, !seen.contains(windowFrame) else { continue }
             seen.append(windowFrame)
             for slot in windowAttributes.children {
+                guard shouldContinue() else { return found }
                 let slotAttributes = read(slot, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXIdentifierAttribute])
                 guard let slotFrame = slotAttributes.frame,
                       let clock = descendant(of: slot, attributes: slotAttributes, identifier: clockIdentifier, depth: 3) else { continue }
