@@ -5,8 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launch = Perf.signposter.beginInterval("launchToFirstItem")
         Self.migrateFromSandbox()
         statusBarController = StatusBarController()
+        Perf.signposter.endInterval("launchToFirstItem", launch)
     }
 
     private static let migratedKey = "migratedFromSandbox"

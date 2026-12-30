@@ -261,6 +261,8 @@ The About panel mirrors `SpotifyNotificationsApp.aboutCredits` from Now Playing 
 log stream --level debug --predicate 'subsystem == "co.pressware.drawer"'
 ```
 
+Slow paths are also timed with signposts (`OSSignposter`, category `perf`, `Drawer/Signposts.swift`): `displays`, `clocks`, `refreshRestriction` and `launchToFirstItem`. See `docs/perf-baseline.md` for the baseline, how to record, and `scripts/dump-menubar.swift` (a read-only dump of the menu bar slots for diffing).
+
 ## Notch (0.2.0)
 
 ### What happens

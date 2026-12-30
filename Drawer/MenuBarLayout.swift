@@ -42,6 +42,10 @@ enum MenuBarLayout {
     /// Each display's menu bar. `MenuBarAgent` keeps a window per display per Space;
     /// the first one with a given frame is the one showing.
     static func displays() -> [Display] {
+        Perf.interval("displays") { readDisplays() }
+    }
+
+    private static func readDisplays() -> [Display] {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID).first else { return [] }
         let element = AXUIElementCreateApplication(agent.processIdentifier)
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
@@ -81,6 +85,10 @@ enum MenuBarLayout {
     /// The clock on every display's menu bar. Slow (up to a few seconds), so call it off
     /// the main thread and keep the result.
     static func clocks() -> [Clock] {
+        Perf.interval("clocks") { readClocks() }
+    }
+
+    private static func readClocks() -> [Clock] {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID).first else { return [] }
         let element = AXUIElementCreateApplication(agent.processIdentifier)
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
