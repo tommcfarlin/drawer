@@ -93,8 +93,8 @@ This technique uses only public API and needs no permissions. It's the same basi
 ### Closing and opening
 
 1. **Guard:** the allowlist must be available and Drawer must be trusted for Accessibility (`AXIsProcessTrustedWithOptions` prompts on a user's close). Otherwise closing is refused with a menu notice.
-2. **Find the drawer:** `MenuBarLayout.displays()` reads each display's slots. Drawer's slots are the ones owned by its own process; they're told apart by width (`uniqueSlot(width:among:)`), matching each item's AppKit window width, which is reliable even when its position isn't. The handle is `handleExtraLength` (2pt) longer than its image so it's never as wide as the wall. The display used is the first where both brackets are clear of other slots (`isClear`), i.e. not stacked in the overflow menu beside a notch.
-3. `canClose` compares those slots' x.
+2. **Find the drawer:** `MenuBarLayout.displays()` reads each display's slots. Drawer's slots are the ones owned by its own process; they're told apart by width (`uniqueSlot(width:among:)`), matching each item's AppKit window width, which is reliable even when its position isn't. The handle is `handleExtraLength` (2pt) longer than its image so it's never as wide as the wall. `chooseDisplay` picks the first display where both brackets are clear of other slots (`isClear`), i.e. not stacked in the overflow menu beside a notch (trusted); if none qualifies it falls back to the first display with the wall (untrusted).
+3. **Refusals** (`closeRefusal`, before anything is saved): `.notFound` if a slot is missing (retried briefly right after an open); `.crowded` if either bracket is stacked under other icons (`isClear` false, never retried; notice "Make Room in the Menu Bar, Then Close the Drawer Again"), since x positions mean nothing then; `.misplaced` if `canClose` finds `[` right of `]`. A refused launch restore shows no notice and no beep, and keeps the saved hidden apps. Each user-initiated `setState` clears the last notice first.
 4. **Apps in the drawer:** `owners(between:and:in:)` lists the owners of slots between the brackets, minus Drawer and `MenuBarAgent` (system items), as bundle IDs.
 5. **Close:** activate an assertion allowing `allowedApps(running:hidden:)` (every running app except those), hide the handle (`isVisible = false`; it comes back to the same spot), and set the wall's image to the archive box. The archive box bounces on the wall. The front is never shown on macOS 27.
 6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
@@ -172,6 +172,8 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `handleSeedPosition(current:backup:)` | the handle's position to restore at launch: the menu bar's own, else Drawer's backup |
 | `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
 | `allowedAppsOnRefresh(previous:running:hidden:)` | each refresh extends the allowlist with the apps already on it, so a helper that quits and restarts needs no new assertion; opening clears the set |
+| `closeRefusal(handleMinX:wallMinX:handleClear:wallClear:)` | `.notFound`, then `.crowded` (a bracket stacked; the flags default to true), then `.misplaced`, else nil |
+| `chooseDisplay(_:)` | first display with both brackets clear (trusted), else first with the wall (untrusted), else nil |
 | `shouldRetryClose(refusal:sinceOpen:retriedFor:)` | a close that can't find the brackets within 2 s of an open looks again every 0.1 s for up to 1 s before it refuses |
 | `menuBarCovers(_:menuBarFrames:)` | a click on the clock only passes through if the menu bar window is where the clock is (not auto-hidden or in full screen); with no menu bar window found it says yes |
 | `shouldContinueRestore(startedAtChange:nowAtChange:)` | the launch restore gives up if you opened or closed the drawer while it waited; if the menu bar never settles it opens the drawer and saves that |
@@ -326,6 +328,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 | App quits while closed | All three items disappear and the hidden icons reappear. On relaunch the closed state is restored |
 | macOS 27: Accessibility not allowed | Closing is refused with a notice, after the system prompt; launching closed opens instead |
 | macOS 27: allowlist missing or fails | Closing is refused, or the drawer reopens, with "This Version of macOS Can't Hide Menu Bar Icons" |
+| macOS 27: a bracket is stacked under other icons (full menu bar beside the notch) | Closing is refused with "Make Room in the Menu Bar, Then Close the Drawer Again"; nothing is hidden or saved |
 | macOS 27: an app has icons inside and outside the drawer | The whole app hides |
 | macOS 27: an app launches while closed | Its icons show (the assertion is refreshed), menu bar-only apps included |
 | macOS 27: Drawer run from outside `/Applications` | macOS doesn't draw its items under the assertion, so the archive box is missing; opening Drawer again opens the drawer |
@@ -372,7 +375,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (119):
+Unit tests (125):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -382,6 +385,7 @@ Unit tests (119):
 - Notch while closed: "When Open, …" wording; `notchFitToExplain` shows nothing without a notch, uses the current fit when open, the last open fit when closed or unmeasured, and always the outside warning.
 - Notch: `notchHint` for all fit (none), many/one/zero visible, and the outside-doesn't-fit warning; the warning outranks partly hidden.
 - Notch: `notchFit` for partly hidden (with tolerance), all fit, none fit, wall hidden, closed with the front showing or hidden, unknown wall; right-edge offsets round-trip across displays; `worst` picks the most serious result.
+- `closeRefusal` crowded, ordering and defaults; a crowded close is never retried; `chooseDisplay`; a stacked bracket from the notched menu bar is not clear.
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
 - `bracketRects`: edges on the pixel grid at 1x and 2x; 2px stroke at 1x and 2pt at 2x; `]` mirrors `[`; always inside the canvas.

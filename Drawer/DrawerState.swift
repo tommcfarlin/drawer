@@ -167,11 +167,25 @@ func canClose(handleMinX: CGFloat?, wallMinX: CGFloat?) -> Bool {
 
 /// Why a close was refused: the brackets are in the wrong order, or Drawer couldn't
 /// find where they are. The two need different messages.
-enum CloseRefusal: Equatable { case misplaced, notFound }
+enum CloseRefusal: Equatable { case misplaced, notFound, crowded }
 
-func closeRefusal(handleMinX: CGFloat?, wallMinX: CGFloat?) -> CloseRefusal? {
+/// `handleClear` and `wallClear` say whether each bracket has a slot of its own in the
+/// menu bar. A bracket stacked under other icons (beside the notch) makes every x
+/// position meaningless, so `.crowded` outranks `.misplaced`. Both default to true,
+/// which is what macOS 26 (no slot data) uses.
+func closeRefusal(handleMinX: CGFloat?, wallMinX: CGFloat?, handleClear: Bool = true, wallClear: Bool = true) -> CloseRefusal? {
     guard handleMinX != nil, wallMinX != nil else { return .notFound }
+    guard handleClear, wallClear else { return .crowded }
     return canClose(handleMinX: handleMinX, wallMinX: wallMinX) ? nil : .misplaced
+}
+
+/// Which display's menu bar to read the drawer from. The first display where both
+/// brackets are clear wins and is trusted; otherwise the first one with the wall is
+/// returned untrusted (its layout may be stacked); otherwise nil.
+func chooseDisplay(_ candidates: [(hasWall: Bool, bothClear: Bool)]) -> (index: Int, trusted: Bool)? {
+    if let i = candidates.firstIndex(where: \.bothClear) { return (i, true) }
+    if let i = candidates.firstIndex(where: \.hasWall) { return (i, false) }
+    return nil
 }
 
 /// One slot per distinct frame. macOS 27.0 lists a plain element and a group with the
