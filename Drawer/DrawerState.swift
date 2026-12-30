@@ -112,6 +112,40 @@ func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
     current ?? backup
 }
 
+/// A name for the current display setup: each display's size in points (`WxH`, plus `b`
+/// when built in), sorted and joined with commas. Display IDs aren't used (they can change
+/// after a reboot or a different dock port), nor is the backing scale. Two external
+/// displays of the same size look the same, which is accepted.
+func displaySignature(screens: [(width: Int, height: Int, isBuiltIn: Bool)]) -> String {
+    screens.map { "\($0.width)x\($0.height)" + ($0.isBuiltIn ? "b" : "") }.sorted().joined(separator: ",")
+}
+
+enum HandleSeed: Equatable { case keep, set(Double) }
+
+/// What to do with the menu bar's saved handle position at launch. A setup with a saved
+/// position overwrites whatever the (global) menu bar key holds, so undocking puts `[`
+/// back where it was for that setup. An unknown setup is left alone.
+func handleSeed(signature: String, map: [String: Double], current: Double?) -> HandleSeed {
+    guard let saved = map[signature] else { return .keep }
+    return .set(saved)
+}
+
+/// Whether to copy the handle's position into the per-setup backup. Only a position the
+/// menu bar itself saved, read while the layout was trusted (see `chooseDisplay`); a
+/// position worked out from the handle's frame might come from a bad layout.
+func shouldBackUp(trusted: Bool, derivedFromFrame: Bool) -> Bool {
+    trusted && !derivedFromFrame
+}
+
+/// Moves the old single backup into the map, for the current setup only, and never over
+/// an entry that already exists.
+func migratedHandleBackups(old: Double?, signature: String, map: [String: Double]) -> [String: Double] {
+    guard let old, map[signature] == nil else { return map }
+    var result = map
+    result[signature] = old
+    return result
+}
+
 /// How often, and for how long, to look again when a close can't find the brackets.
 let closeRetryInterval: TimeInterval = 0.1
 let closeRetryWindow: TimeInterval = 1.0

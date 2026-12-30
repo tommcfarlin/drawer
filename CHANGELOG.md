@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - If your menu bar is too full and one of Drawer's brackets is hidden under other icons, such as beside the notch, closing the drawer now stops and asks you to make room, instead of silently hiding almost nothing.
+- Drawer now remembers where the left bracket goes for each display setup, so moving between a laptop screen and an external monitor no longer puts it in the wrong place.
 
 ## [0.3.3] - 2026-11-23
 
