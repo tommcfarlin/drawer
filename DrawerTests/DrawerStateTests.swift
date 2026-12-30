@@ -234,6 +234,68 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertTrue(crowdedHint(stackedCount: 6, drawerIsOpen: false)[0].hasPrefix("When Open"))
     }
 
+    // MARK: - Laptop and two-display fixtures (December 30, 2026)
+    //
+    // Real positions from the notched MacBook (built-in 1512x982, macOS 27.3.1). The
+    // x positions are from the Accessibility dumps; the widths are approximate (30pt for
+    // an app icon, 32pt for `[`, which is 2pt longer than `]`), since only the stacking
+    // matters to the logic under test.
+
+    /// Open: Claude 1182, Finicky 1184, CleanShot X 1188, Google Drive 1190 and Tinycast 1196
+    /// are piled up behind the notch, with `[` at 1198 stacked on top of them; `]` sits clear at 1304.
+    private let laptopOpenOthers = [(1182, 30), (1184, 30), (1188, 30), (1190, 30), (1196, 30)]
+        .map { MenuBarSlot(minX: CGFloat($0.0), width: CGFloat($0.1)) }
+    private let laptopHandle = MenuBarSlot(minX: 1198, width: 32)
+    private let laptopWall = MenuBarSlot(minX: 1304, width: 30)
+    /// Closed: only Drawer's archive box is left in the bar, at 1291.
+    private let laptopClosedFront = MenuBarSlot(minX: 1291, width: 25)
+
+    func testTheStackedLaptopBarEndsInACrowdedRefusal() {
+        let handleClear = isClear(laptopHandle, of: laptopOpenOthers + [laptopWall])
+        let wallClear = isClear(laptopWall, of: laptopOpenOthers + [laptopHandle])
+        XCTAssertFalse(handleClear)
+        XCTAssertTrue(wallClear)
+        // The only display is stacked, so it is chosen but not trusted.
+        let chosen = chooseDisplay([(hasWall: true, bothClear: handleClear && wallClear)])
+        XCTAssertEqual(chosen?.index, 0)
+        XCTAssertEqual(chosen?.trusted, false)
+        XCTAssertEqual(
+            closeRefusal(handleMinX: laptopHandle.minX, wallMinX: laptopWall.minX, handleClear: handleClear, wallClear: wallClear),
+            .crowded
+        )
+        XCTAssertFalse(shouldRetryClose(refusal: .crowded, sinceOpen: 0.5, retriedFor: 0))
+        XCTAssertEqual(stackedSlotCount(laptopOpenOthers + [laptopHandle, laptopWall]), 6)
+    }
+
+    func testTheClosedLaptopBarHasNothingStacked() {
+        XCTAssertTrue(isClear(laptopClosedFront, of: []))
+        XCTAssertEqual(stackedSlotCount([laptopClosedFront]), 0)
+    }
+
+    func testTwoDisplaysChooseTheClearBarWhateverTheOrder() {
+        let builtInStacked = (hasWall: true, bothClear: false)
+        let externalClear = (hasWall: true, bothClear: true)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalClear])?.index, 1)
+        XCTAssertEqual(chooseDisplay([externalClear, builtInStacked])?.index, 0)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalClear])?.trusted, true)
+        // The external has no wall: fall back to the stacked built-in, untrusted.
+        let externalWithoutWall = (hasWall: false, bothClear: false)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalWithoutWall])?.index, 0)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalWithoutWall])?.trusted, false)
+    }
+
+    func testDockingAndUndockingEachGetTheirOwnHandlePosition() {
+        let undocked = displaySignature(screens: [(1512, 982, true)])
+        let docked = displaySignature(screens: [(2560, 1440, false), (1512, 982, true)])
+        XCTAssertEqual(undocked, "1512x982b")
+        XCTAssertEqual(docked, "1512x982b,2560x1440")
+        XCTAssertNotEqual(undocked, docked)
+        let map = [undocked: 1164.0, docked: 600.0]
+        XCTAssertEqual(handleSeed(signature: docked, map: map, current: 1164), .set(600))
+        XCTAssertEqual(handleSeed(signature: undocked, map: map, current: 600), .set(1164))
+        XCTAssertEqual(handleSeed(signature: displaySignature(screens: [(1920, 1080, false)]), map: map, current: 600), .keep)
+    }
+
     // MARK: - assembledFrame
 
     func testAssembledFrameNeedsBothValuesAndAWidth() {
