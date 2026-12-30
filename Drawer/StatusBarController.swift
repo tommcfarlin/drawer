@@ -921,6 +921,8 @@ final class StatusBarController: NSObject {
         let timer = Timer(timeInterval: Self.passThroughInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchNotificationCenter() }
         }
+        // The poll doesn't need to be exact; let the system coalesce its wake-ups.
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         passThroughTimer = timer
     }
@@ -1032,16 +1034,26 @@ final class StatusBarController: NSObject {
         let displays = MenuBarWindows.notchedDisplaySignature()
 
         if !hasNotch || defaults.string(forKey: Self.lastOpenDisplaysKey) != displays {
-            defaults.removeObject(forKey: Self.lastOpenVisibleKey)
-            defaults.removeObject(forKey: Self.lastOpenDisplaysKey)
+            if defaults.object(forKey: Self.lastOpenVisibleKey) != nil { defaults.removeObject(forKey: Self.lastOpenVisibleKey) }
+            if defaults.object(forKey: Self.lastOpenDisplaysKey) != nil { defaults.removeObject(forKey: Self.lastOpenDisplaysKey) }
         }
         if hasNotch, state == .open, let current, current != .outsideDoesNotFit {
-            if case let .drawerPartlyHidden(visible) = current {
-                defaults.set(visible, forKey: Self.lastOpenVisibleKey)
-            } else {
-                defaults.removeObject(forKey: Self.lastOpenVisibleKey)
+            let newVisible: Int?
+            if case let .drawerPartlyHidden(visible) = current { newVisible = visible } else { newVisible = nil }
+            // Write only on a change: this runs every time the menu or tooltip is built.
+            if shouldWriteNotchDefaults(
+                storedVisible: defaults.object(forKey: Self.lastOpenVisibleKey) as? Int,
+                storedDisplays: defaults.string(forKey: Self.lastOpenDisplaysKey),
+                newVisible: newVisible,
+                newDisplays: displays
+            ) {
+                if let newVisible {
+                    defaults.set(newVisible, forKey: Self.lastOpenVisibleKey)
+                } else {
+                    defaults.removeObject(forKey: Self.lastOpenVisibleKey)
+                }
+                defaults.set(displays, forKey: Self.lastOpenDisplaysKey)
             }
-            defaults.set(displays, forKey: Self.lastOpenDisplaysKey)
         }
 
         let lastOpen = (defaults.object(forKey: Self.lastOpenVisibleKey) as? Int).map { NotchFit.drawerPartlyHidden(visible: $0) }

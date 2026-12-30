@@ -132,7 +132,7 @@ enum MenuBarLayout {
 
     /// Whether Notification Center is on screen (its full-display window, layer 21).
     static var notificationCenterIsOpen: Bool {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return false }
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
         return windows.contains {
             ($0[kCGWindowOwnerName as String] as? String) == "Notification Center"
                 && ($0[kCGWindowLayer as String] as? Int) == 21

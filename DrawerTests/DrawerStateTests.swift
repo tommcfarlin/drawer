@@ -892,4 +892,18 @@ final class DrawerStateTests: XCTestCase {
     func testClockRefreshIsAbandonedWhenStale() {
         XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: false, displaysChangedSince: true))
     }
+
+    // MARK: - shouldWriteNotchDefaults
+
+    func testShouldWriteNotchDefaultsIsFalseWhenNothingChanged() {
+        XCTAssertFalse(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "a"))
+        XCTAssertFalse(shouldWriteNotchDefaults(storedVisible: nil, storedDisplays: "a", newVisible: nil, newDisplays: "a"))
+    }
+
+    func testShouldWriteNotchDefaultsIsTrueWhenAnythingChanged() {
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 2, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: nil, storedDisplays: nil, newVisible: 3, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: nil, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "b"))
+    }
 }

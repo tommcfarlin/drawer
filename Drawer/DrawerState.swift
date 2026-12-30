@@ -271,6 +271,13 @@ func isPlaced(_ frame: CGRect, on screens: [CGRect], isOnScreen: Bool? = nil) ->
     return screens.contains { $0.contains(frame) }
 }
 
+/// Whether the remembered notch fit needs writing to `UserDefaults`: only when the
+/// value or the display signature differs from what is stored. `newVisible` is nil when
+/// the key should be absent.
+func shouldWriteNotchDefaults(storedVisible: Int?, storedDisplays: String?, newVisible: Int?, newDisplays: String) -> Bool {
+    storedVisible != newVisible || storedDisplays != newDisplays
+}
+
 /// What a press on a drawer item should do.
 enum ClickAction: Equatable {
     case toggle
