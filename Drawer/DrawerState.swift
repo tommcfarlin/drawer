@@ -239,6 +239,13 @@ func chooseDisplay(_ candidates: [(hasWall: Bool, bothClear: Bool)]) -> (index: 
     return nil
 }
 
+/// A frame from the two Accessibility values read together. Nil when either is missing
+/// (the read failed for that attribute) or the width is 0, so such an element is skipped.
+func assembledFrame(origin: CGPoint?, size: CGSize?) -> CGRect? {
+    guard let origin, let size, size.width > 0 else { return nil }
+    return CGRect(origin: origin, size: size)
+}
+
 /// One slot per distinct frame. macOS 27.0 lists a plain element and a group with the
 /// same frame; macOS 27.2 lists a single group, with a role. Returns the index to keep
 /// for each frame (in order), preferring the element with no role.

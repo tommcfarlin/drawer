@@ -234,6 +234,17 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertTrue(crowdedHint(stackedCount: 6, drawerIsOpen: false)[0].hasPrefix("When Open"))
     }
 
+    // MARK: - assembledFrame
+
+    func testAssembledFrameNeedsBothValuesAndAWidth() {
+        let origin = CGPoint(x: 10, y: 0), size = CGSize(width: 30, height: 24)
+        XCTAssertEqual(assembledFrame(origin: origin, size: size), CGRect(x: 10, y: 0, width: 30, height: 24))
+        XCTAssertNil(assembledFrame(origin: nil, size: size))
+        XCTAssertNil(assembledFrame(origin: origin, size: nil))
+        XCTAssertNil(assembledFrame(origin: origin, size: CGSize(width: 0, height: 24)))
+        XCTAssertNil(assembledFrame(origin: nil, size: nil))
+    }
+
     // MARK: - per-display handle position
 
     func testDisplaySignatureBuiltInAlone() {

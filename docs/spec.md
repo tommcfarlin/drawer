@@ -100,7 +100,7 @@ This technique uses only public API and needs no permissions. It's the same basi
 6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
 7. **Across launches:** the hidden bundle IDs are saved (`DrawerHiddenApps` in `UserDefaults`) when the drawer closes and cleared only when you open the drawer yourself (`shouldForgetHiddenApps`): an open Drawer does at launch (a refused restore, a menu bar that never settled, no Accessibility) keeps it for next time. A close writes it only from a trusted layout, and a launch restore never writes an empty list over a saved one (`hiddenAppsToSave`). When Drawer restores a closed drawer at launch, it hides those apps too (`hiddenAppsOnClose`), because a login-item app may not have started yet and so isn't between the brackets. A close you ask for starts the set fresh. An app that was never in the drawer still shows when it launches.
 8. **The handle's position (macOS 27):** the handle is hidden while closed, and the menu bar discards the position of an item it remembers as hidden. Before hiding it, Drawer copies its position into a map with one entry per display setup (`DrawerHandleSavedPositions`, keyed by `displaySignature`: each display's size in points, `b` if built in, sorted). It only copies a position the menu bar itself saved and only on a close that read a clear layout (`shouldBackUp`; a position worked out from the handle's frame is never copied). At launch, it forgets the hidden flag and, if the current setup has an entry, writes it over the menu bar's (global) position (`handleSeed`); an unknown setup is left alone. The old single `DrawerHandleSavedPosition` is moved into the current setup's entry once (`migratedHandleBackups`), then removed. A display change while Drawer runs doesn't reseed.
-9. **Threading:** every read of the menu bar through Accessibility (`MenuBarLayout.displays()` and `clocks()`) runs on `accessibilityQueue`, never on the main thread. Opening the drawer reads nothing. A close reads the layout in the background, then finishes on the main thread. If the drawer changed while the read ran, or a launch restore finds that you already opened or closed it, the newer change wins. A second click while a close read is running does nothing.
+9. **Threading:** every read of the menu bar through Accessibility (`MenuBarLayout.displays()` and `clocks()`) runs on `accessibilityQueue`, never on the main thread. Each element's position, size, role, children (and, for the clock search, identifier) come back in one `AXUIElementCopyMultipleAttributeValues` call instead of one call per attribute; an attribute that fails reads as missing and skips only that element. Opening the drawer reads nothing. A close reads the layout in the background, then finishes on the main thread. If the drawer changed while the read ran, or a launch restore finds that you already opened or closed it, the newer change wins. A second click while a close read is running does nothing.
 7. **Open:** invalidate the assertion, show the handle, and restore `]`.
 8. **Launch:** restoring waits until the handle's and wall's slots are found and stop moving (not AppKit frames). Without Accessibility, Drawer opens.
 
@@ -177,6 +177,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
 | `stackedSlotCount(_:)` | how many slots overlap another by more than `isClear`'s tolerance |
 | `crowdedHint(stackedCount:drawerIsOpen:)` | the dimmed menu/tooltip lines for a crowded macOS 27 menu bar; none for 0; never names icons |
+| `assembledFrame(origin:size:)` | a rect from a batched read's position and size; nil if either is missing or the width is 0 |
 | `hiddenAppsToSave(new:saved:trusted:restoring:)` | what to write to the saved list after a close, or nil to leave it: nil when untrusted; nil for a restore that would empty a non-empty list; else the new set |
 | `shouldForgetHiddenApps(newState:userInitiated:)` | delete the saved list only for an open you ask for |
 | `allowedAppsOnRefresh(previous:running:hidden:)` | each refresh extends the allowlist with the apps already on it, so a helper that quits and restarts needs no new assertion; opening clears the set |
@@ -388,7 +389,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (142):
+Unit tests (143):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -401,6 +402,7 @@ Unit tests (142):
 - `closeRefusal` crowded, ordering and defaults; a crowded close is never retried; `chooseDisplay`; a stacked bracket from the notched menu bar is not clear.
 - `displaySignature`, `handleSeed`, `shouldBackUp` and `migratedHandleBackups` (per-display handle position).
 - `stackedSlotCount` (the real six stacked slots, end to end, tolerance) and `crowdedHint`.
+- `assembledFrame`: missing position, missing size and zero width each give nil.
 - `hiddenAppsToSave` (untrusted, smaller, empty, restoring) and `shouldForgetHiddenApps`.
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
