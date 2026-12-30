@@ -454,6 +454,7 @@ Manual QA checklist:
 
 ### Always
 
+- Release build settings: `DEAD_CODE_STRIPPING = YES` (about 5 KB smaller on the universal binary, 929,360 to 924,624 bytes). Tried and rejected: `LLVM_LTO = YES_THIN` (no gain on top of dead-code stripping) and `SWIFT_OPTIMIZATION_LEVEL = -Osize` (38 KB larger). The build stays universal (`ARCHS_STANDARD`; `lipo -archs` prints `x86_64 arm64`).
 - App icon: `make icon` renders 🗄️ with `scripts/make-icon.swift`, then generates every size with `sips`.
 - No Sparkle or other auto-update mechanism.
 - Versioning: SemVer. `0.1.0` is for personal use; `1.0.0` is the first public release.
