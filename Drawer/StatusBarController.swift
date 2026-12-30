@@ -921,6 +921,8 @@ final class StatusBarController: NSObject {
         let timer = Timer(timeInterval: Self.passThroughInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchNotificationCenter() }
         }
+        // The poll doesn't need to be exact; let the system coalesce its wake-ups.
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         passThroughTimer = timer
     }
