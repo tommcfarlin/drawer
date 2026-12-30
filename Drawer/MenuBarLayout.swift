@@ -52,22 +52,24 @@ enum MenuBarLayout {
         let ownPID = ProcessInfo.processInfo.processIdentifier
 
         var seen: [CGRect] = []
-        return children(of: element).compactMap { window -> Display? in
-            guard let windowFrame = frame(of: window), windowFrame.width > 0, !seen.contains(windowFrame) else { return nil }
+        return read(element, [kAXChildrenAttribute]).children.compactMap { window -> Display? in
+            let windowAttributes = read(window)
+            guard let windowFrame = windowAttributes.frame, !seen.contains(windowFrame) else { return nil }
             seen.append(windowFrame)
             // macOS 27.0 lists each system slot twice (a plain element and a group with
             // the same frame); 27.2 lists one group per slot, with a role. Keep one per frame.
-            let candidates = children(of: window).compactMap { element -> (element: AXUIElement, frame: CGRect, noRole: Bool)? in
-                guard let slotFrame = frame(of: element), slotFrame.width > 0 else { return nil }
-                return (element, slotFrame, ((value(of: element, kAXRoleAttribute) as String?) ?? "").isEmpty)
+            // Each slot's frame, role and children come back in one call.
+            let candidates = windowAttributes.children.compactMap { element -> (attributes: Attributes, frame: CGRect, noRole: Bool)? in
+                let attributes = read(element)
+                guard let slotFrame = attributes.frame else { return nil }
+                return (attributes, slotFrame, (attributes.role ?? "").isEmpty)
             }
             let keep = slotIndicesToKeep(frames: candidates.map(\.frame), hasNoRole: candidates.map(\.noRole))
             let slots = keep.compactMap { i -> Slot? in
-                let (element, slotFrame, _) = candidates[i]
-                guard let host = children(of: element).first else { return nil }
+                guard let host = candidates[i].attributes.children.first else { return nil }
                 var pid: pid_t = 0
                 AXUIElementGetPid(host, &pid)
-                return Slot(slot: MenuBarSlot(minX: slotFrame.minX, width: slotFrame.width), owner: pid, isDrawers: pid == ownPID)
+                return Slot(slot: MenuBarSlot(minX: candidates[i].frame.minX, width: candidates[i].frame.width), owner: pid, isDrawers: pid == ownPID)
             }
             return Display(frame: windowFrame, slots: slots)
         }
@@ -94,12 +96,14 @@ enum MenuBarLayout {
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
         var seen: [CGRect] = []
         var found: [Clock] = []
-        for window in children(of: element) {
-            guard let windowFrame = frame(of: window), windowFrame.width > 0, !seen.contains(windowFrame) else { continue }
+        for window in read(element, [kAXChildrenAttribute]).children {
+            let windowAttributes = read(window, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
+            guard let windowFrame = windowAttributes.frame, !seen.contains(windowFrame) else { continue }
             seen.append(windowFrame)
-            for slot in children(of: window) {
-                guard let slotFrame = frame(of: slot), slotFrame.width > 0,
-                      let clock = descendant(of: slot, identifier: clockIdentifier, depth: 3) else { continue }
+            for slot in windowAttributes.children {
+                let slotAttributes = read(slot, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXIdentifierAttribute])
+                guard let slotFrame = slotAttributes.frame,
+                      let clock = descendant(of: slot, attributes: slotAttributes, identifier: clockIdentifier, depth: 3) else { continue }
                 found.append(Clock(element: clock, frame: slotFrame))
                 break
             }
@@ -116,33 +120,56 @@ enum MenuBarLayout {
         }
     }
 
-    private static func descendant(of element: AXUIElement, identifier: String, depth: Int) -> AXUIElement? {
-        if (value(of: element, kAXIdentifierAttribute) as String?) == identifier { return element }
+    private static func descendant(of element: AXUIElement, attributes: Attributes, identifier: String, depth: Int) -> AXUIElement? {
+        if attributes.identifier == identifier { return element }
         guard depth > 0 else { return nil }
-        for child in children(of: element) {
-            if let match = descendant(of: child, identifier: identifier, depth: depth - 1) { return match }
+        for child in attributes.children {
+            let childAttributes = read(child, [kAXChildrenAttribute, kAXIdentifierAttribute])
+            if let match = descendant(of: child, attributes: childAttributes, identifier: identifier, depth: depth - 1) { return match }
         }
         return nil
     }
 
     // MARK: - Accessibility helpers
 
-    private static func value<T>(of element: AXUIElement, _ attribute: String) -> T? {
-        var value: AnyObject?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value as? T
+    /// What one element gives back from a batched read. Anything that failed to read is nil
+    /// (or empty, for children).
+    struct Attributes {
+        var frame: CGRect?
+        var role: String?
+        var identifier: String?
+        var children: [AXUIElement] = []
     }
 
-    private static func children(of element: AXUIElement) -> [AXUIElement] {
-        value(of: element, kAXChildrenAttribute) ?? []
-    }
+    private static let defaultAttributes = [kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXChildrenAttribute]
 
-    private static func frame(of element: AXUIElement) -> CGRect? {
-        guard let position: AXValue = value(of: element, kAXPositionAttribute),
-              let size: AXValue = value(of: element, kAXSizeAttribute) else { return nil }
-        var origin = CGPoint.zero
-        var extent = CGSize.zero
-        guard AXValueGetValue(position, .cgPoint, &origin), AXValueGetValue(size, .cgSize, &extent) else { return nil }
-        return CGRect(origin: origin, size: extent)
+    /// Reads several attributes with one call (not one round trip each). Option 0 means a
+    /// failed attribute doesn't stop the rest; it comes back as an `AXValue` of type
+    /// `.axError`, which reads as missing. Position and size are only used together.
+    private static func read(_ element: AXUIElement, _ attributes: [String] = defaultAttributes) -> Attributes {
+        var raw: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
+              let values = raw as? [AnyObject], values.count == attributes.count else { return Attributes() }
+        var origin: CGPoint?
+        var size: CGSize?
+        var result = Attributes()
+        for (attribute, value) in zip(attributes, values) {
+            // A failed attribute is an AXValue of type .axError.
+            if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError { continue }
+            switch attribute {
+            case kAXPositionAttribute:
+                var point = CGPoint.zero
+                if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgPoint, &point) { origin = point }
+            case kAXSizeAttribute:
+                var extent = CGSize.zero
+                if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgSize, &extent) { size = extent }
+            case kAXRoleAttribute: result.role = value as? String
+            case kAXIdentifierAttribute: result.identifier = value as? String
+            case kAXChildrenAttribute: result.children = (value as? [AXUIElement]) ?? []
+            default: break
+            }
+        }
+        result.frame = assembledFrame(origin: origin, size: size)
+        return result
     }
 }
