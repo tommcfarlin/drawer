@@ -389,7 +389,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (153):
+Unit tests (155):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -410,6 +410,7 @@ Unit tests (153):
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
 - `bracketRects`: edges on the pixel grid at 1x and 2x; 2px stroke at 1x and 2pt at 2x; `]` mirrors `[`; always inside the canvas.
+- `shouldWriteNotchDefaults`: no write when the stored fit and display signature match; a write when either differs or is missing.
 - macOS 27: the allowlist starts at 27; stacked slots aren't clear; Drawer's slots are told apart by width, and equal widths are ambiguous; owners between the brackets (measured layout), none in an empty drawer; allowed apps leave out the drawer's, once each.
 
 Command-line checks on macOS 27 read `MenuBarAgent`'s Accessibility tree from a trusted terminal, and press Drawer's items through its `AXExtrasMenuBar`.
