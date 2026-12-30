@@ -632,6 +632,8 @@ final class StatusBarController: NSObject {
     /// `causedByUserChange` is true only for the refresh that a close itself starts; a
     /// refresh that happens later, in the background, never explains a failure with a menu.
     private func refreshRestriction(causedByUserChange: Bool = false) {
+        let signpost = Perf.signposter.beginInterval("refreshRestriction")
+        defer { Perf.signposter.endInterval("refreshRestriction", signpost) }
         // While Notification Center is passed through, the allowlist stays released;
         // it comes back when Notification Center closes.
         guard allowlistMenuBar, state == .closed, passThrough == .idle else { return }
