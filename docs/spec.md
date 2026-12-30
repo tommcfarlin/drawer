@@ -14,7 +14,7 @@ Companion to [prd.md](prd.md). Describes how Drawer 0.3.0 is built.
 | Deployment target | macOS 26.0 |
 | Architectures | `arm64`, `x86_64` (universal) |
 | Language | Swift (Swift 5 language mode, matching Now Playing on Spotify) |
-| UI | SwiftUI app lifecycle + AppKit `NSStatusItem` |
+| UI | Plain AppKit (`main.swift`, `NSApplicationDelegate`) + `NSStatusItem` |
 | Tooling | Command line only: XcodeGen, `xcodebuild`, `make`. Opening Xcode is never required. |
 
 ### Why AppKit instead of `MenuBarExtra`
@@ -25,7 +25,7 @@ Now Playing on Spotify uses SwiftUI's `MenuBarExtra`. Drawer can't, because it n
 - direct control of a status item's `length`,
 - different behavior for left-click and right-click.
 
-`MenuBarExtra` supports none of these. Drawer keeps the SwiftUI `App` entry point and uses an `NSApplicationDelegateAdaptor` to own the status items.
+`MenuBarExtra` supports none of these. Drawer starts with plain AppKit (`main.swift` creates `NSApplication` and an `AppDelegate`) and links no SwiftUI. The delegate owns the status items.
 
 ## How hiding works
 
@@ -128,7 +128,7 @@ Limits: only clock clicks pass through. The trackpad swipe from the right edge a
 | `Makefile` | `make project`, `make build`, `make test`, `make run`, `make icon`, `make clean` |
 | `scripts/make-icon.swift` | Renders 🗄️ to a 1024×1024 PNG; `make icon` then fills the `AppIcon.appiconset` sizes with `sips` |
 | `scripts/AppIcon.Contents.json` | `Contents.json` copied into the icon set by `make icon` |
-| `Drawer/DrawerApp.swift` | `@main` SwiftUI `App`; `NSApplicationDelegateAdaptor`; an empty `Settings` scene |
+| `Drawer/main.swift` | Plain AppKit entry point: creates `NSApplication`, holds the `AppDelegate` in a top-level constant (the application's delegate is weak), runs |
 | `Drawer/AppDelegate.swift` | Creates `StatusBarController` on launch |
 | `Drawer/StatusBarController.swift` | Owns the three status items, handles clicks, applies state, restores state at launch, right-click menu, About panel |
 | `Drawer/MenuBarWindows.swift` | Reads each notched display's status item windows (positions, widths, on-screen) from the window list; no permissions (macOS 26) |
