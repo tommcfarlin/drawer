@@ -421,6 +421,32 @@ func isClear(_ slot: MenuBarSlot, of others: [MenuBarSlot], tolerance: CGFloat =
     !others.contains { min(slot.maxX, $0.maxX) - max(slot.minX, $0.minX) > tolerance }
 }
 
+/// How many slots are stacked on top of another (overlapping by more than `isClear`'s
+/// tolerance): the icons macOS 27 piles up beside the notch when the menu bar is too full.
+func stackedSlotCount(_ slots: [MenuBarSlot]) -> Int {
+    slots.indices.filter { i in
+        !isClear(slots[i], of: slots.enumerated().filter { $0.offset != i }.map(\.element))
+    }.count
+}
+
+/// Dimmed lines for Drawer's menu (and, first line only, the tooltip) on macOS 27 when
+/// the last close read found stacked icons. Empty for 0. Dropped icons have no slot and
+/// stacked ones can't be named, so it never says which. While closed, it describes the
+/// open drawer.
+func crowdedHint(stackedCount: Int, drawerIsOpen: Bool) -> [String] {
+    guard stackedCount > 0 else { return [] }
+    if drawerIsOpen {
+        return [
+            String(localized: "Some Icons Are Stacked Under the Notch"),
+            String(localized: "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer"),
+        ]
+    }
+    return [
+        String(localized: "When Open, Some Icons Stack Under the Notch"),
+        String(localized: "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer"),
+    ]
+}
+
 /// macOS 27's Accessibility tree doesn't say which of Drawer's slots is which, so each
 /// item is told apart by width: AppKit reports its items' widths correctly even when
 /// their positions come from another display's copy. Nil unless exactly one matches.

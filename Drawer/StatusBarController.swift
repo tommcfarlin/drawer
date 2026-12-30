@@ -60,6 +60,10 @@ final class StatusBarController: NSObject {
     /// Whether the close being applied came from a read with both brackets clear. Set by
     /// `finishChange`; false for any path that didn't read the menu bar.
     private var closeIsTrusted = false
+    /// How many slots were stacked on the display of the last close read (macOS 27). Kept
+    /// in memory only; opening reads nothing, so it stands until the next close read or a
+    /// display change.
+    private var lastStackedCount = 0
 
     /// macOS 27 and later: the drawer's apps are hidden with the menu bar's allowlist
     /// (see **Allowlist** below), found with Accessibility.
@@ -155,6 +159,9 @@ final class StatusBarController: NSObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.notchRefreshDelay) { self?.refreshNotchTooltip() }
                 // Each display's menu bar has its own clock.
                 self?.refreshClocks()
+                // A stacked-icon count belongs to the displays it was read on.
+                self?.lastStackedCount = 0
+                self?.updateLabels()
             }
         }
         // The allowlist names the apps that may show icons, so an app launched while
@@ -362,6 +369,10 @@ final class StatusBarController: NSObject {
             handleMinX = drawerDisplay?.slot(for: handleItem)?.minX
             wallMinX = drawerDisplay?.slot(for: wallItem)?.minX
         }
+        if let displays {
+            lastStackedCount = stackedSlotCount((drawerDisplay ?? displays.first)?.slots.map(\.slot) ?? [])
+            updateLabels()
+        }
         Self.log.debug("setState \(newState.rawValue, privacy: .public) handle=\(String(describing: handleMinX), privacy: .public) wall=\(String(describing: wallMinX), privacy: .public)")
         if newState == .closed, let refusal = closeRefusal(handleMinX: handleMinX, wallMinX: wallMinX, handleClear: handleClear, wallClear: wallClear) {
             switch refusal {
@@ -458,7 +469,7 @@ final class StatusBarController: NSObject {
         menu.autoenablesItems = false
 
         // A refused or failed close takes priority over the notch hint.
-        let lines = notice.map { [$0] } ?? notchHint(for: notchFitToExplainNow().fit, drawerIsOpen: state == .open)
+        let lines = notice.map { [$0] } ?? currentHint()
         if !lines.isEmpty {
             for text in lines {
                 let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
@@ -493,6 +504,14 @@ final class StatusBarController: NSObject {
         quit.target = NSApp
         menu.addItem(quit)
         return menu
+    }
+
+    /// The dimmed hint lines when there is no notice: the notch hint on macOS 26, the
+    /// crowded-menu-bar hint on macOS 27.
+    private func currentHint() -> [String] {
+        allowlistMenuBar
+            ? crowdedHint(stackedCount: lastStackedCount, drawerIsOpen: state == .open)
+            : notchHint(for: notchFitToExplainNow().fit, drawerIsOpen: state == .open)
     }
 
     private func apply(_ state: DrawerState) {
@@ -533,6 +552,10 @@ final class StatusBarController: NSObject {
             item.button?.setAccessibilityHelp(accessibilityHelp(for: state))
             item.button?.toolTip = state.menuActionTitle
         }
+        // From macOS 27 the wall is the drawer's visible edge, open or closed.
+        if allowlistMenuBar, let first = crowdedHint(stackedCount: lastStackedCount, drawerIsOpen: state == .open).first {
+            wallItem.button?.toolTip = state.menuActionTitle + "\n" + first
+        }
     }
 
     /// Adds the notch hint's first line to the tooltip of the drawer's visible edge:
@@ -540,7 +563,7 @@ final class StatusBarController: NSObject {
     private func refreshNotchTooltip(attempt: Int = 1) {
         let edge = state == .open ? wallItem : frontItem
         let (fit, measured) = notchFitToExplainNow()
-        if let first = notchHint(for: fit, drawerIsOpen: state == .open).first {
+        if let first = (allowlistMenuBar ? crowdedHint(stackedCount: lastStackedCount, drawerIsOpen: state == .open) : notchHint(for: fit, drawerIsOpen: state == .open)).first {
             edge.button?.toolTip = state.menuActionTitle + "\n" + first
         } else {
             edge.button?.toolTip = state.menuActionTitle
