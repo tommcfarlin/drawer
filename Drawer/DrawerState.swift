@@ -182,11 +182,18 @@ func menuBarCovers(_ clock: CGRect, menuBarFrames: [CGRect]) -> Bool {
 }
 
 /// Whether a window is Notification Center's panel: it's owned by Notification Center
-/// and covers a whole display. Banners are smaller. The window's layer changes between
+/// and covers a whole display. A banner that stays on screen keeps such a window too (see `isBannerOnly`). The window's layer changes between
 /// macOS versions (21, then 23), so it isn't checked.
 func isNotificationCenterPanel(owner: String?, size: CGSize, displaySizes: [CGSize]) -> Bool {
     owner == "Notification Center"
         && displaySizes.contains { size.width >= $0.width && size.height >= $0.height }
+}
+
+/// Whether Notification Center's list holds only alert stacks, which is all it shows while
+/// just a banner is on screen. The open panel adds a heading, buttons and banner groups.
+/// An empty or unreadable list isn't banner-only, so it counts as the panel.
+func isBannerOnly(listItems: [String]) -> Bool {
+    !listItems.isEmpty && listItems.allSatisfy { $0 == "AXNotificationCenterAlertStack" }
 }
 
 /// Whether the launch restore should still run. It waits for the menu bar to settle, and

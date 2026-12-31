@@ -184,7 +184,8 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `closeRefusal(handleMinX:wallMinX:handleClear:wallClear:)` | `.notFound`, then `.crowded` (a bracket stacked; the flags default to true), then `.misplaced`, else nil |
 | `chooseDisplay(_:)` | first display with both brackets clear (trusted), else first with the wall (untrusted), else nil |
 | `shouldRetryClose(refusal:sinceOpen:retriedFor:)` | a close that can't find the brackets within 2 s of an open looks again every 0.1 s for up to 1 s before it refuses |
-| `isNotificationCenterPanel(owner:size:displaySizes:)` | Notification Center's panel is a window owned by Notification Center that is as large as a display; its layer isn't checked because it differs between macOS versions (21, then 23); banners are smaller |
+| `isNotificationCenterPanel(owner:size:displaySizes:)` | Notification Center's panel is a window owned by Notification Center that is as large as a display; its layer isn't checked because it differs between macOS versions (21, then 23). A banner that stays on screen keeps a display-sized window too, so the list inside is also read |
+| `isBannerOnly(listItems:)` | Notification Center's list holds only alert stacks while just a banner shows; the open panel adds a heading, buttons and banner groups. An empty or unreadable list counts as the panel |
 | `crowdedNotice()`, `shouldBeepOnRefusal(_:)` | the `.crowded` refusal notice is two dimmed lines plus an enabled help item opening `https://pressware.co/apps/drawer/menu-bar-full.html`, with no beep; the other refusals keep their single line and beep |
 | `menuBarCovers(_:menuBarFrames:)` | a click on the clock only passes through if the menu bar window is where the clock is (not auto-hidden or in full screen); with no menu bar window found it says yes |
 | `shouldContinueRestore(startedAtChange:nowAtChange:)` | the launch restore gives up if you opened or closed the drawer while it waited; if the menu bar never settles it opens the drawer and saves that |
@@ -391,7 +392,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (164):
+Unit tests (167):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.

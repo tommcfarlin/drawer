@@ -969,6 +969,22 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "b"))
     }
 
+    // MARK: - isBannerOnly
+
+    func testBannerOnlyWhenListHoldsJustAlertStacks() {
+        XCTAssertTrue(isBannerOnly(listItems: ["AXNotificationCenterAlertStack"]))
+        XCTAssertTrue(isBannerOnly(listItems: ["AXNotificationCenterAlertStack", "AXNotificationCenterAlertStack"]))
+    }
+
+    func testPanelWhenListHasMoreThanAlertStacks() {
+        XCTAssertFalse(isBannerOnly(listItems: ["AXNotificationCenterAlertStack", "AXHeading", "AXButton", "AXNotificationCenterBanner"]))
+        XCTAssertFalse(isBannerOnly(listItems: ["AXHeading"]))
+    }
+
+    func testEmptyListCountsAsPanel() {
+        XCTAssertFalse(isBannerOnly(listItems: []))
+    }
+
     // MARK: - isNotificationCenterPanel
 
     func testNotificationCenterPanelIsFoundWhateverItsLayer() {

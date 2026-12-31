@@ -130,14 +130,39 @@ enum MenuBarLayout {
         return found
     }
 
-    /// Whether Notification Center's panel is on screen (a window as large as a display).
+    /// Whether Notification Center's panel is on screen. A persistent banner also keeps a
+    /// display-sized window on screen, so the window alone isn't enough: the list inside
+    /// it holds only alert stacks while just a banner shows (`isBannerOnly`).
     static var notificationCenterIsOpen: Bool {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
         let displays = NSScreen.screens.map(\.frame.size)
-        return windows.contains { window in
+        let hasWindow = windows.contains { window in
             guard let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0 as CFDictionary) }) else { return false }
             return isNotificationCenterPanel(owner: window[kCGWindowOwnerName as String] as? String, size: bounds.size, displaySizes: displays)
         }
+        return hasWindow && !isBannerOnly(listItems: notificationListItems())
+    }
+
+    private static let notificationCenterBundleID = "com.apple.notificationcenterui"
+    private static let notificationListIdentifier = "AXNotificationListItems"
+
+    /// The kinds (subrole, else role) of what Notification Center's list holds, read
+    /// through Accessibility. Empty if it can't be read, which counts as the panel.
+    private static func notificationListItems() -> [String] {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: notificationCenterBundleID).first else { return [] }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        let top = read(element, [kAXChildrenAttribute])
+        for window in top.children {
+            let attributes = read(window, [kAXChildrenAttribute, kAXIdentifierAttribute])
+            if let list = descendant(of: window, attributes: attributes, identifier: notificationListIdentifier, depth: 5) {
+                return read(list, [kAXChildrenAttribute]).children.map {
+                    let child = read($0, [kAXRoleAttribute, kAXSubroleAttribute])
+                    return child.subrole ?? child.role ?? ""
+                }
+            }
+        }
+        return []
     }
 
     private static func descendant(of element: AXUIElement, attributes: Attributes, identifier: String, depth: Int) -> AXUIElement? {
@@ -158,6 +183,7 @@ enum MenuBarLayout {
         var frame: CGRect?
         var role: String?
         var identifier: String?
+        var subrole: String?
         var children: [AXUIElement] = []
     }
 
@@ -185,6 +211,7 @@ enum MenuBarLayout {
                 if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgSize, &extent) { size = extent }
             case kAXRoleAttribute: result.role = value as? String
             case kAXIdentifierAttribute: result.identifier = value as? String
+            case kAXSubroleAttribute: result.subrole = value as? String
             case kAXChildrenAttribute: result.children = (value as? [AXUIElement]) ?? []
             default: break
             }
