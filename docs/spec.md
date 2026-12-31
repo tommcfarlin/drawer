@@ -94,7 +94,7 @@ This technique uses only public API and needs no permissions. It's the same basi
 
 1. **Guard:** the allowlist must be available and Drawer must be trusted for Accessibility (`AXIsProcessTrustedWithOptions` prompts on a user's close). Otherwise closing is refused with a menu notice.
 2. **Find the drawer:** `MenuBarLayout.displays()` reads each display's slots. Drawer's slots are the ones owned by its own process; they're told apart by width (`uniqueSlot(width:among:)`), matching each item's AppKit window width, which is reliable even when its position isn't. The handle is `handleExtraLength` (2pt) longer than its image so it's never as wide as the wall. `chooseDisplay` picks the first display where both brackets are clear of other slots (`isClear`), i.e. not stacked in the overflow menu beside a notch (trusted); if none qualifies it falls back to the first display with the wall (untrusted).
-3. **Refusals** (`closeRefusal`, before anything is saved): `.notFound` if a slot is missing (retried briefly right after an open); `.crowded` if either bracket is stacked under other icons (`isClear` false, never retried; notice "Make Room in the Menu Bar, Then Close the Drawer Again"), since x positions mean nothing then; `.misplaced` if `canClose` finds `[` right of `]`. A refused launch restore shows no notice and no beep, and keeps the saved hidden apps. Each user-initiated `setState` clears the last notice first.
+3. **Refusals** (`closeRefusal`, before anything is saved): `.notFound` if a slot is missing (retried briefly right after an open); `.crowded` if either bracket is stacked under other icons (`isClear` false, never retried; notice: two dimmed lines ("Not Enough Room in the Menu Bar", "Quit Some Apps, Then Try Again") and an enabled "Why Can't I Close the Drawer…" item that opens the help page, no beep), since x positions mean nothing then; `.misplaced` if `canClose` finds `[` right of `]`. A refused launch restore shows no notice and no beep, and keeps the saved hidden apps. Each user-initiated `setState` clears the last notice first.
 4. **Apps in the drawer:** `owners(between:and:in:)` lists the owners of slots between the brackets, minus Drawer and `MenuBarAgent` (system items), as bundle IDs.
 5. **Close:** activate an assertion allowing `allowedApps(running:hidden:)` (every running app except those), hide the handle (`isVisible = false`; it comes back to the same spot), and set the wall's image to the archive box. The archive box bounces on the wall. The front is never shown on macOS 27.
 6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. A burst of changes is merged: a quit is skipped by comparing the running-app count (no array is built), and any other change restarts a 0.4 s timer (`debounceDecision`, at most 2 s after the first change of the burst), so ten launches in a second refresh once; a new app's icon shows about 0.4 s later than it would without the wait. Opening the drawer cancels a waiting refresh, and a close during the wait refreshes directly, leaving the waiting one nothing to do. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
@@ -185,6 +185,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `chooseDisplay(_:)` | first display with both brackets clear (trusted), else first with the wall (untrusted), else nil |
 | `shouldRetryClose(refusal:sinceOpen:retriedFor:)` | a close that can't find the brackets within 2 s of an open looks again every 0.1 s for up to 1 s before it refuses |
 | `isNotificationCenterPanel(owner:size:displaySizes:)` | Notification Center's panel is a window owned by Notification Center that is as large as a display; its layer isn't checked because it differs between macOS versions (21, then 23); banners are smaller |
+| `crowdedNotice()`, `shouldBeepOnRefusal(_:)` | the `.crowded` refusal notice is two dimmed lines plus an enabled help item opening `https://pressware.co/apps/drawer/menu-bar-full.html`, with no beep; the other refusals keep their single line and beep |
 | `menuBarCovers(_:menuBarFrames:)` | a click on the clock only passes through if the menu bar window is where the clock is (not auto-hidden or in full screen); with no menu bar window found it says yes |
 | `shouldContinueRestore(startedAtChange:nowAtChange:)` | the launch restore gives up if you opened or closed the drawer while it waited; if the menu bar never settles it opens the drawer and saves that |
 | `shouldExplainReopen(lastChangeWasUserInitiated:causedByUserChange:)` | a failed hide shows the explanatory menu only for the close you just made; a failed background refresh only logs. A failed refresh also drops the old assertion |
@@ -312,7 +313,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 
 ### Crowded menu bar on macOS 27 (0.5.0)
 
-macOS 27 has no window list to measure, but the Accessibility slots from a close read show icons stacked on top of each other (`stackedSlotCount`), and icons macOS dropped have no slot at all, so the hint says "some icons" and never names them. Each close read (including a refused one) stores the count for the chosen display in memory (`lastStackedCount`); opening reads nothing and adds no read, and a display change forgets it. `crowdedHint(stackedCount:drawerIsOpen:)` gives the dimmed menu lines (shown only when no refusal notice is) and the first line goes in the tooltip of `]`. Nothing opens or closes by itself. The wording differs from the refusal notice ("Make Room in the Menu Bar, Then Close the Drawer Again"). A hint without a close attempt would need a background read after an open; that was decided against.
+macOS 27 has no window list to measure, but the Accessibility slots from a close read show icons stacked on top of each other (`stackedSlotCount`), and icons macOS dropped have no slot at all, so the hint says "some icons" and never names them. Each close read (including a refused one) stores the count for the chosen display in memory (`lastStackedCount`); opening reads nothing and adds no read, and a display change forgets it. `crowdedHint(stackedCount:drawerIsOpen:)` gives the dimmed menu lines (shown only when no refusal notice is) and the first line goes in the tooltip of `]`. Nothing opens or closes by itself. The wording differs from the refusal notice (see Refusals above). A hint without a close attempt would need a background read after an open; that was decided against.
 
 ## Persistence
 
@@ -343,7 +344,7 @@ macOS 27 has no window list to measure, but the Accessibility slots from a close
 | App quits while closed | All three items disappear and the hidden icons reappear. On relaunch the closed state is restored |
 | macOS 27: Accessibility not allowed | Closing is refused with a notice, after the system prompt; launching closed opens instead |
 | macOS 27: allowlist missing or fails | Closing is refused, or the drawer reopens, with "This Version of macOS Can't Hide Menu Bar Icons" |
-| macOS 27: a bracket is stacked under other icons (full menu bar beside the notch) | Closing is refused with "Make Room in the Menu Bar, Then Close the Drawer Again"; nothing is hidden or saved |
+| macOS 27: a bracket is stacked under other icons (full menu bar beside the notch) | Closing is refused with the two-line notice and help item (see Refusals); nothing is hidden or saved |
 | macOS 27: an app has icons inside and outside the drawer | The whole app hides |
 | macOS 27: an app launches while closed | Its icons show (the assertion is refreshed), menu bar-only apps included |
 | macOS 27: Drawer run from outside `/Applications` | macOS doesn't draw its items under the assertion, so the archive box is missing; opening Drawer again opens the drawer |
@@ -390,7 +391,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (161):
+Unit tests (164):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.

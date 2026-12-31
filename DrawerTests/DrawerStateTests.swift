@@ -984,4 +984,26 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertFalse(isNotificationCenterPanel(owner: nil, size: CGSize(width: 2560, height: 1440), displaySizes: displays))
         XCTAssertFalse(isNotificationCenterPanel(owner: "Notification Center", size: CGSize(width: 2560, height: 1440), displaySizes: []))
     }
+
+    // MARK: - crowdedNotice
+
+    func testCrowdedNoticeSaysWhatIsWrongWhatToDoAndWhereToReadMore() {
+        let notice = crowdedNotice()
+        XCTAssertEqual(notice.lines, ["Not Enough Room in the Menu Bar", "Quit Some Apps, Then Try Again"])
+        XCTAssertEqual(notice.help?.title, "Why Can't I Close the Drawer…")
+        XCTAssertEqual(notice.help?.url.host, "pressware.co")
+        XCTAssertEqual(notice.help?.url.path, "/apps/drawer/menu-bar-full.html")
+    }
+
+    func testPlainNoticesHaveOneLineAndNoHelpItem() {
+        let notice = MenuNotice("Move [ to the Left of ] to Use the Drawer")
+        XCTAssertEqual(notice.lines.count, 1)
+        XCTAssertNil(notice.help)
+    }
+
+    func testOnlyACrowdedRefusalSkipsTheBeep() {
+        XCTAssertFalse(shouldBeepOnRefusal(.crowded))
+        XCTAssertTrue(shouldBeepOnRefusal(.misplaced))
+        XCTAssertTrue(shouldBeepOnRefusal(.notFound))
+    }
 }
