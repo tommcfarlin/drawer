@@ -1136,9 +1136,17 @@ final class StatusBarController: NSObject {
 
     private static var closedImage: NSImage? {
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-        let image = NSImage(systemSymbolName: closedSymbolName, accessibilityDescription: String(localized: "Closed drawer"))?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
+        guard let symbol = NSImage(systemSymbolName: closedSymbolName, accessibilityDescription: String(localized: "Closed drawer"))?
+            .withSymbolConfiguration(config) else { return nil }
+        // Set on a menu bar button as is, the symbol is clipped to a gate shape (the
+        // bottom of the box is cut off). Redrawing it into a plain image of the same
+        // size shows the whole box. Still a template image, so it follows the menu bar.
+        let image = NSImage(size: symbol.size, flipped: false) { rect in
+            symbol.draw(in: rect)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = String(localized: "Closed drawer")
         return image
     }
 
