@@ -968,4 +968,20 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: nil, newDisplays: "a"))
         XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "b"))
     }
+
+    // MARK: - isNotificationCenterPanel
+
+    func testNotificationCenterPanelIsFoundWhateverItsLayer() {
+        let displays = [CGSize(width: 2560, height: 1440), CGSize(width: 1800, height: 1169)]
+        XCTAssertTrue(isNotificationCenterPanel(owner: "Notification Center", size: CGSize(width: 2560, height: 1440), displaySizes: displays))
+        XCTAssertTrue(isNotificationCenterPanel(owner: "Notification Center", size: CGSize(width: 1800, height: 1169), displaySizes: displays))
+    }
+
+    func testNotificationCenterBannersAndOtherAppsAreNotThePanel() {
+        let displays = [CGSize(width: 2560, height: 1440)]
+        XCTAssertFalse(isNotificationCenterPanel(owner: "Notification Center", size: CGSize(width: 360, height: 80), displaySizes: displays))
+        XCTAssertFalse(isNotificationCenterPanel(owner: "Dock", size: CGSize(width: 2560, height: 1440), displaySizes: displays))
+        XCTAssertFalse(isNotificationCenterPanel(owner: nil, size: CGSize(width: 2560, height: 1440), displaySizes: displays))
+        XCTAssertFalse(isNotificationCenterPanel(owner: "Notification Center", size: CGSize(width: 2560, height: 1440), displaySizes: []))
+    }
 }

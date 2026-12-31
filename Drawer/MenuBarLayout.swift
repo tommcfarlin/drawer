@@ -130,12 +130,13 @@ enum MenuBarLayout {
         return found
     }
 
-    /// Whether Notification Center is on screen (its full-display window, layer 21).
+    /// Whether Notification Center's panel is on screen (a window as large as a display).
     static var notificationCenterIsOpen: Bool {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
-        return windows.contains {
-            ($0[kCGWindowOwnerName as String] as? String) == "Notification Center"
-                && ($0[kCGWindowLayer as String] as? Int) == 21
+        let displays = NSScreen.screens.map(\.frame.size)
+        return windows.contains { window in
+            guard let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0 as CFDictionary) }) else { return false }
+            return isNotificationCenterPanel(owner: window[kCGWindowOwnerName as String] as? String, size: bounds.size, displaySizes: displays)
         }
     }
 
