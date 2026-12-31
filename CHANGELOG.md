@@ -7,17 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+- When the drawer can't close because the menu bar is full, the right-click menu now says so in two short lines.
+- The right-click menu has a "Why Can't I Close the Drawer…" item that opens a help page.
+
+### Changed
+- Drawer starts faster, does less work in the background, and takes up less disk space.
+- The bracket and archive box icons in the menu bar are bolder and sit closer together.
+- Drawer reads the menu bar with fewer requests to macOS, so restoring the drawer at launch should be faster on macOS 27.
+- On macOS 27, closing the drawer does less work in the background, and clicking the clock still opens Notification Center as before.
+- When many menu bar apps start at once while the drawer is closed on macOS 27, Drawer waits a moment and updates its list of hidden apps once, so a newly started app's icon may take a moment longer to appear.
+- On macOS 27, closing the drawer while Drawer is still looking up the clock in the background now goes ahead right away instead of waiting for that lookup to finish.
+
 ### Fixed
 - On macOS 27, when the menu bar is so full that icons pile up under the notch, Drawer's menu and tooltip now say some icons are stacked and suggest quitting apps or dragging a few into the drawer when you try to close it.
 - If Drawer opens itself at launch because it could not restore a closed drawer, it keeps the apps you had hidden so they stay hidden next time, and a close attempted while the menu bar is too crowded no longer replaces your saved list.
 - If your menu bar is too full and one of Drawer's brackets is hidden under other icons, such as beside the notch, closing the drawer now stops and asks you to make room, instead of silently hiding almost nothing.
 - Drawer now remembers where the left bracket goes for each display setup, so moving between a laptop screen and an external monitor no longer puts it in the wrong place.
-
-### Changed
-- Drawer now reads the menu bar with fewer requests to macOS, so closing the drawer and restoring it at launch should be faster on macOS 27.
-- On macOS 27, closing the drawer now reads the menu bar once instead of twice, so it does less work in the background, and clicking the clock still opens Notification Center as before.
-- When many menu bar apps start at once while the drawer is closed on macOS 27, Drawer now waits a moment and updates its list of hidden apps once instead of after each one, so a newly started app's icon may take about half a second longer to appear.
-- On macOS 27, closing the drawer while Drawer is still looking up the clock in the background now takes priority and no longer waits for that lookup to finish.
+- If a notification banner is still on screen after you close Notification Center, the drawer's icons hide again instead of staying visible.
+- On macOS 27, Notification Center stays open when you open it from the closed drawer, instead of closing right after it opens.
+- The archive box shows in full when the drawer is closed, instead of being cut off.
+- If the archive box ends up behind the notch, Drawer reopens the drawer so your icons stay reachable.
+- A change you make to your menu bar is no longer undone when Drawer restores the drawer at launch.
+- On macOS 27, the left bracket stays in its place after Drawer restarts.
+- On macOS 27, apps that start after Drawer restarts stay hidden while the drawer is closed.
 
 ## [0.3.3] - 2026-11-23
 
