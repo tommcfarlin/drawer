@@ -181,6 +181,14 @@ func menuBarCovers(_ clock: CGRect, menuBarFrames: [CGRect]) -> Bool {
     menuBarFrames.isEmpty || menuBarFrames.contains { $0.intersects(clock) }
 }
 
+/// Whether a window is Notification Center's panel: it's owned by Notification Center
+/// and covers a whole display. Banners are smaller. The window's layer changes between
+/// macOS versions (21, then 23), so it isn't checked.
+func isNotificationCenterPanel(owner: String?, size: CGSize, displaySizes: [CGSize]) -> Bool {
+    owner == "Notification Center"
+        && displaySizes.contains { size.width >= $0.width && size.height >= $0.height }
+}
+
 /// Whether the launch restore should still run. It waits for the menu bar to settle, and
 /// if you opened or closed the drawer in the meantime, your change wins.
 func shouldContinueRestore(startedAtChange: Int, nowAtChange: Int) -> Bool {
