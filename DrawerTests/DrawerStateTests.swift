@@ -97,6 +97,43 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200))
     }
 
+    func testCloseRefusalCrowdedWhenAHandleOrWallIsStacked() {
+        XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: true, wallClear: true))
+        XCTAssertEqual(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: false, wallClear: true), .crowded)
+        XCTAssertEqual(closeRefusal(handleMinX: 100, wallMinX: 200, handleClear: true, wallClear: false), .crowded)
+    }
+
+    func testCloseRefusalCrowdedOutranksMisplacedButNotNotFound() {
+        XCTAssertEqual(closeRefusal(handleMinX: 200, wallMinX: 100, handleClear: true, wallClear: true), .misplaced)
+        XCTAssertEqual(closeRefusal(handleMinX: 200, wallMinX: 100, handleClear: false, wallClear: true), .crowded)
+        XCTAssertEqual(closeRefusal(handleMinX: nil, wallMinX: 200, handleClear: false, wallClear: false), .notFound)
+    }
+
+    func testCloseRefusalDefaultsToClear() {
+        XCTAssertNil(closeRefusal(handleMinX: 100, wallMinX: 200))
+    }
+
+    func testCrowdedCloseIsNeverRetried() {
+        XCTAssertFalse(shouldRetryClose(refusal: .crowded, sinceOpen: 0.5, retriedFor: 0))
+    }
+
+    func testChooseDisplayPrefersClearThenWallThenNil() {
+        XCTAssertEqual(chooseDisplay([(true, false), (true, true)])?.index, 1)
+        XCTAssertEqual(chooseDisplay([(true, false), (true, true)])?.trusted, true)
+        XCTAssertEqual(chooseDisplay([(true, false)])?.index, 0)
+        XCTAssertEqual(chooseDisplay([(true, false)])?.trusted, false)
+        XCTAssertNil(chooseDisplay([(false, false)]))
+        XCTAssertNil(chooseDisplay([]))
+    }
+
+    func testStackedHandleFromTheNotchedMenuBarIsNotClear() {
+        // Claude, Finicky, CleanShot X, Google Drive, Tinycast and `[` stacked behind the notch.
+        let stacked = [1182, 1184, 1188, 1190, 1196].map { MenuBarSlot(minX: CGFloat($0), width: 22) }
+        let handle = MenuBarSlot(minX: 1198, width: 18)
+        XCTAssertFalse(isClear(handle, of: stacked))
+        XCTAssertTrue(isClear(MenuBarSlot(minX: 1304, width: 22), of: stacked + [handle]))
+    }
+
     func testSlotsWithRolesAreKept() {
         // macOS 27.2: one group per slot, all with a role.
         let frames = [CGRect(x: 0, y: 0, width: 25, height: 30), CGRect(x: 30, y: 0, width: 23, height: 30)]
@@ -113,6 +150,216 @@ final class DrawerStateTests: XCTestCase {
     func testDuplicateFramesWithoutAPlainElementKeepTheFirst() {
         let f = CGRect(x: 0, y: 0, width: 25, height: 30)
         XCTAssertEqual(slotIndicesToKeep(frames: [f, f], hasNoRole: [false, false]), [0])
+    }
+
+    // MARK: - hiddenAppsOnClose
+
+    func testUserCloseHidesOnlyWhatIsInTheDrawerNow() {
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a", "b"], saved: ["c"], restoring: false), ["a", "b"])
+    }
+
+    func testRestoreKeepsAppsThatHaveNotStartedYet() {
+        // c was hidden last time but is a login item that has not started.
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a"], saved: ["a", "c"], restoring: true), ["a", "c"])
+    }
+
+    func testRestoreWithNothingSavedUsesTheDrawer() {
+        XCTAssertEqual(hiddenAppsOnClose(inDrawer: ["a"], saved: [], restoring: true), ["a"])
+    }
+
+    func testAnAppNeverHiddenIsStillAllowed() {
+        // A newly installed app is not in the saved set, so it still shows (0.3.1).
+        let hidden = hiddenAppsOnClose(inDrawer: ["a"], saved: ["a"], restoring: true)
+        XCTAssertEqual(allowedApps(running: ["a", "new"], hidden: hidden), ["new"])
+    }
+
+    // MARK: - hiddenAppsToSave, shouldForgetHiddenApps
+
+    func testAnUntrustedCloseNeverWritesTheList() {
+        XCTAssertNil(hiddenAppsToSave(new: ["a"], saved: ["a", "b", "c"], trusted: false, restoring: false))
+    }
+
+    func testATrustedCloseReplacesTheListEvenWhenSmaller() {
+        XCTAssertEqual(hiddenAppsToSave(new: ["a"], saved: ["a", "b", "c"], trusted: true, restoring: false), ["a"])
+    }
+
+    func testATrustedCloseMayEmptyTheList() {
+        XCTAssertEqual(hiddenAppsToSave(new: [], saved: ["a", "b"], trusted: true, restoring: false), [])
+    }
+
+    func testARestoringCloseNeverWritesAnEmptyListOverASavedOne() {
+        XCTAssertNil(hiddenAppsToSave(new: [], saved: ["a", "b"], trusted: true, restoring: true))
+        XCTAssertEqual(hiddenAppsToSave(new: [], saved: [], trusted: true, restoring: true), [])
+    }
+
+    func testARestoringCloseSavesTheUnionOfSavedAndNew() {
+        let new = hiddenAppsOnClose(inDrawer: ["c"], saved: ["a", "b"], restoring: true)
+        XCTAssertEqual(hiddenAppsToSave(new: new, saved: ["a", "b"], trusted: true, restoring: true), ["a", "b", "c"])
+    }
+
+    func testOnlyAnOpenYouAskForForgetsTheHiddenApps() {
+        XCTAssertTrue(shouldForgetHiddenApps(newState: .open, userInitiated: true))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .open, userInitiated: false))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .closed, userInitiated: true))
+        XCTAssertFalse(shouldForgetHiddenApps(newState: .closed, userInitiated: false))
+    }
+
+    // MARK: - stackedSlotCount, crowdedHint
+
+    private func slots(_ xs: [(CGFloat, CGFloat)]) -> [MenuBarSlot] { xs.map { MenuBarSlot(minX: $0.0, width: $0.1) } }
+
+    func testStackedSlotsAreCountedFromARealDump() {
+        // Six icons piled up beside the notch, within a few points of each other.
+        let stacked = slots([(1182, 30), (1184, 30), (1188, 30), (1190, 30), (1196, 30), (1198, 30)])
+        XCTAssertEqual(stackedSlotCount(stacked), 6)
+        XCTAssertEqual(stackedSlotCount(stacked + slots([(1304, 22)])), 6)
+    }
+
+    func testSlotsEndToEndAreNotStacked() {
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (130, 30), (160, 22)])), 0)
+        XCTAssertEqual(stackedSlotCount([]), 0)
+    }
+
+    func testOverlapWithinToleranceIsNotStackedButMoreIs() {
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (129, 30)])), 0)
+        XCTAssertEqual(stackedSlotCount(slots([(100, 30), (125, 30)])), 2)
+    }
+
+    func testCrowdedHintIsEmptyForZeroAndWordsOtherwise() {
+        XCTAssertTrue(crowdedHint(stackedCount: 0, drawerIsOpen: true).isEmpty)
+        XCTAssertTrue(crowdedHint(stackedCount: 0, drawerIsOpen: false).isEmpty)
+        let open = crowdedHint(stackedCount: 6, drawerIsOpen: true)
+        XCTAssertEqual(open.count, 2)
+        XCTAssertTrue(open.allSatisfy { !$0.isEmpty })
+        XCTAssertTrue(crowdedHint(stackedCount: 6, drawerIsOpen: false)[0].hasPrefix("When Open"))
+    }
+
+    // MARK: - Laptop and two-display fixtures (December 30, 2026)
+    //
+    // Real positions from the notched MacBook (built-in 1512x982, macOS 27.3.1). The
+    // x positions are from the Accessibility dumps; the widths are approximate (30pt for
+    // an app icon, 32pt for `[`, which is 2pt longer than `]`), since only the stacking
+    // matters to the logic under test.
+
+    /// Open: Claude 1182, Finicky 1184, CleanShot X 1188, Google Drive 1190 and Tinycast 1196
+    /// are piled up behind the notch, with `[` at 1198 stacked on top of them; `]` sits clear at 1304.
+    private let laptopOpenOthers = [(1182, 30), (1184, 30), (1188, 30), (1190, 30), (1196, 30)]
+        .map { MenuBarSlot(minX: CGFloat($0.0), width: CGFloat($0.1)) }
+    private let laptopHandle = MenuBarSlot(minX: 1198, width: 32)
+    private let laptopWall = MenuBarSlot(minX: 1304, width: 30)
+    /// Closed: only Drawer's archive box is left in the bar, at 1291.
+    private let laptopClosedFront = MenuBarSlot(minX: 1291, width: 25)
+
+    func testTheStackedLaptopBarEndsInACrowdedRefusal() {
+        let handleClear = isClear(laptopHandle, of: laptopOpenOthers + [laptopWall])
+        let wallClear = isClear(laptopWall, of: laptopOpenOthers + [laptopHandle])
+        XCTAssertFalse(handleClear)
+        XCTAssertTrue(wallClear)
+        // The only display is stacked, so it is chosen but not trusted.
+        let chosen = chooseDisplay([(hasWall: true, bothClear: handleClear && wallClear)])
+        XCTAssertEqual(chosen?.index, 0)
+        XCTAssertEqual(chosen?.trusted, false)
+        XCTAssertEqual(
+            closeRefusal(handleMinX: laptopHandle.minX, wallMinX: laptopWall.minX, handleClear: handleClear, wallClear: wallClear),
+            .crowded
+        )
+        XCTAssertFalse(shouldRetryClose(refusal: .crowded, sinceOpen: 0.5, retriedFor: 0))
+        XCTAssertEqual(stackedSlotCount(laptopOpenOthers + [laptopHandle, laptopWall]), 6)
+    }
+
+    func testTheClosedLaptopBarHasNothingStacked() {
+        XCTAssertTrue(isClear(laptopClosedFront, of: []))
+        XCTAssertEqual(stackedSlotCount([laptopClosedFront]), 0)
+    }
+
+    func testTwoDisplaysChooseTheClearBarWhateverTheOrder() {
+        let builtInStacked = (hasWall: true, bothClear: false)
+        let externalClear = (hasWall: true, bothClear: true)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalClear])?.index, 1)
+        XCTAssertEqual(chooseDisplay([externalClear, builtInStacked])?.index, 0)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalClear])?.trusted, true)
+        // The external has no wall: fall back to the stacked built-in, untrusted.
+        let externalWithoutWall = (hasWall: false, bothClear: false)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalWithoutWall])?.index, 0)
+        XCTAssertEqual(chooseDisplay([builtInStacked, externalWithoutWall])?.trusted, false)
+    }
+
+    func testDockingAndUndockingEachGetTheirOwnHandlePosition() {
+        let undocked = displaySignature(screens: [(1512, 982, true)])
+        let docked = displaySignature(screens: [(2560, 1440, false), (1512, 982, true)])
+        XCTAssertEqual(undocked, "1512x982b")
+        XCTAssertEqual(docked, "1512x982b,2560x1440")
+        XCTAssertNotEqual(undocked, docked)
+        let map = [undocked: 1164.0, docked: 600.0]
+        XCTAssertEqual(handleSeed(signature: docked, map: map, current: 1164), .set(600))
+        XCTAssertEqual(handleSeed(signature: undocked, map: map, current: 600), .set(1164))
+        XCTAssertEqual(handleSeed(signature: displaySignature(screens: [(1920, 1080, false)]), map: map, current: 600), .keep)
+    }
+
+    // MARK: - assembledFrame
+
+    func testAssembledFrameNeedsBothValuesAndAWidth() {
+        let origin = CGPoint(x: 10, y: 0), size = CGSize(width: 30, height: 24)
+        XCTAssertEqual(assembledFrame(origin: origin, size: size), CGRect(x: 10, y: 0, width: 30, height: 24))
+        XCTAssertNil(assembledFrame(origin: nil, size: size))
+        XCTAssertNil(assembledFrame(origin: origin, size: nil))
+        XCTAssertNil(assembledFrame(origin: origin, size: CGSize(width: 0, height: 24)))
+        XCTAssertNil(assembledFrame(origin: nil, size: nil))
+    }
+
+    // MARK: - per-display handle position
+
+    func testDisplaySignatureBuiltInAlone() {
+        XCTAssertEqual(displaySignature(screens: [(1512, 982, true)]), "1512x982b")
+    }
+
+    func testDisplaySignatureIsSortedAndOrderIndependent() {
+        let a = displaySignature(screens: [(2560, 1440, false), (1512, 982, true)])
+        XCTAssertEqual(a, "1512x982b,2560x1440")
+        XCTAssertEqual(a, displaySignature(screens: [(1512, 982, true), (2560, 1440, false)]))
+    }
+
+    func testDisplaySignatureEmptyAndTwinExternals() {
+        XCTAssertEqual(displaySignature(screens: []), "")
+        XCTAssertEqual(displaySignature(screens: [(2560, 1440, false)]), displaySignature(screens: [(2560, 1440, false)]))
+    }
+
+    func testHandleSeedSetsForAKnownSetup() {
+        XCTAssertEqual(handleSeed(signature: "A", map: ["A": 1164], current: 578), .set(1164))
+        XCTAssertEqual(handleSeed(signature: "A", map: ["A": 1164], current: nil), .set(1164))
+    }
+
+    func testHandleSeedKeepsForAnUnknownSetup() {
+        XCTAssertEqual(handleSeed(signature: "B", map: ["A": 1164], current: 578), .keep)
+        XCTAssertEqual(handleSeed(signature: "B", map: [:], current: nil), .keep)
+    }
+
+    func testShouldBackUpOnlyTrustedMenuBarPositions() {
+        XCTAssertTrue(shouldBackUp(trusted: true, derivedFromFrame: false))
+        XCTAssertFalse(shouldBackUp(trusted: true, derivedFromFrame: true))
+        XCTAssertFalse(shouldBackUp(trusted: false, derivedFromFrame: false))
+        XCTAssertFalse(shouldBackUp(trusted: false, derivedFromFrame: true))
+    }
+
+    func testMigratedHandleBackups() {
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "A", map: [:]), ["A": 1164])
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "A", map: ["A": 500]), ["A": 500])
+        XCTAssertEqual(migratedHandleBackups(old: 1164, signature: "B", map: ["A": 500]), ["A": 500, "B": 1164])
+        XCTAssertEqual(migratedHandleBackups(old: nil, signature: "A", map: ["A": 500]), ["A": 500])
+    }
+
+    // MARK: - handleSeedPosition
+
+    func testHandleKeepsTheMenuBarsPositionWhenItHasOne() {
+        XCTAssertEqual(handleSeedPosition(current: 433, backup: 500), 433)
+    }
+
+    func testHandleUsesTheBackupWhenTheMenuBarLostItsPosition() {
+        XCTAssertEqual(handleSeedPosition(current: nil, backup: 500), 500)
+    }
+
+    func testHandleHasNoPositionOnAFreshInstall() {
+        XCTAssertNil(handleSeedPosition(current: nil, backup: nil))
     }
 
     // MARK: - canClose
@@ -162,9 +409,9 @@ final class DrawerStateTests: XCTestCase {
         assertOnPixelGrid(bracketRects(opening: false, scale: 2), scale: 2)
     }
 
-    func testBracketStrokeIsOnePixelAt1xAndOnePointFiveAt2x() {
-        XCTAssertEqual(bracketRects(opening: true, scale: 1)[0].width, 1)
-        XCTAssertEqual(bracketRects(opening: true, scale: 2)[0].width, 1.5)
+    func testBracketStrokeIsTwoPixelsAt1xAndTwoPointsAt2x() {
+        XCTAssertEqual(bracketRects(opening: true, scale: 1)[0].width, 2)
+        XCTAssertEqual(bracketRects(opening: true, scale: 2)[0].width, 2)
     }
 
     func testClosingBracketMirrorsOpeningBracket() {
@@ -196,6 +443,75 @@ final class DrawerStateTests: XCTestCase {
 
     func testNoSeedWithoutSavedWall() {
         XCTAssertNil(seededFrontPosition(savedWallPosition: nil))
+    }
+
+    // MARK: - allowedAppsOnRefresh
+
+    func testRefreshKeepsAppsThatQuit() {
+        let list = allowedAppsOnRefresh(previous: ["a", "b"], running: ["a", "c"], hidden: [])
+        XCTAssertEqual(Set(list), ["a", "b", "c"])
+        XCTAssertEqual(list.count, 3)
+    }
+
+    func testRefreshNeverAllowsHiddenApps() {
+        let list = allowedAppsOnRefresh(previous: ["a", "h"], running: ["h", "c"], hidden: ["h"])
+        XCTAssertEqual(Set(list), ["a", "c"])
+    }
+
+    func testARestartedAppNeedsNoNewAssertion() {
+        let allowed = Set(allowedAppsOnRefresh(previous: ["a", "b"], running: ["a"], hidden: []))
+        XCTAssertFalse(allowlistNeedsRefresh(allowed: allowed, running: ["a", "b"], hidden: []))
+    }
+
+    // MARK: - shouldRetryClose
+
+    func testRetriesANotFoundJustAfterAnOpen() {
+        XCTAssertTrue(shouldRetryClose(refusal: .notFound, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: 0.2, retriedFor: closeRetryWindow))
+    }
+
+    func testDoesNotRetryOtherCases() {
+        XCTAssertFalse(shouldRetryClose(refusal: .misplaced, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: nil, sinceOpen: 0.2, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: 30, retriedFor: 0))
+        XCTAssertFalse(shouldRetryClose(refusal: .notFound, sinceOpen: nil, retriedFor: 0))
+    }
+
+    // MARK: - menuBarCovers
+
+    func testMenuBarCoversTheClockOnlyWhereItIs() {
+        let clock = CGRect(x: 2400, y: 2, width: 80, height: 24)
+        XCTAssertTrue(menuBarCovers(clock, menuBarFrames: [CGRect(x: 0, y: 0, width: 2560, height: 30)]))
+        XCTAssertFalse(menuBarCovers(clock, menuBarFrames: [CGRect(x: 0, y: -30, width: 2560, height: 30)]))
+    }
+
+    func testMenuBarCoversAssumesYesWhenItCannotTell() {
+        XCTAssertTrue(menuBarCovers(CGRect(x: 2400, y: 2, width: 80, height: 24), menuBarFrames: []))
+    }
+
+    // MARK: - shouldContinueRestore
+
+    func testRestoreRunsOnlyIfNothingChangedSinceItStarted() {
+        XCTAssertTrue(shouldContinueRestore(startedAtChange: 0, nowAtChange: 0))
+        XCTAssertFalse(shouldContinueRestore(startedAtChange: 0, nowAtChange: 1))
+    }
+
+    // MARK: - shouldExplainReopen
+
+    func testExplainsOnlyAFailureOfTheCloseTheUserJustMade() {
+        XCTAssertTrue(shouldExplainReopen(lastChangeWasUserInitiated: true, causedByUserChange: true))
+        XCTAssertFalse(shouldExplainReopen(lastChangeWasUserInitiated: true, causedByUserChange: false))
+        XCTAssertFalse(shouldExplainReopen(lastChangeWasUserInitiated: false, causedByUserChange: true))
+        XCTAssertFalse(shouldExplainReopen(lastChangeWasUserInitiated: false, causedByUserChange: false))
+    }
+
+    // MARK: - shouldAnimate
+
+    func testAnimatesOnlyWhenNeitherSettingTurnsItOff() {
+        XCTAssertTrue(shouldAnimate(reduceMotion: false, userDisabled: false))
+        XCTAssertFalse(shouldAnimate(reduceMotion: false, userDisabled: true))
+        XCTAssertFalse(shouldAnimate(reduceMotion: true, userDisabled: false))
+        XCTAssertFalse(shouldAnimate(reduceMotion: true, userDisabled: true))
     }
 
     // MARK: - bounce
@@ -240,6 +556,16 @@ final class DrawerStateTests: XCTestCase {
 
     func testKeyboardPressToggles() {
         XCTAssertEqual(clickAction(eventType: .keyDown, modifiers: []), .toggle)
+    }
+
+    // MARK: - isPlaced
+
+    func testFrameInsideScreenButNotOnScreenIsNotPlaced() {
+        let screen = CGRect(x: -1512, y: 0, width: 1512, height: 982)
+        let frame = CGRect(x: -900, y: 0, width: 23, height: 24)
+        XCTAssertTrue(isPlaced(frame, on: [screen]))
+        XCTAssertTrue(isPlaced(frame, on: [screen], isOnScreen: true))
+        XCTAssertFalse(isPlaced(frame, on: [screen], isOnScreen: false))
     }
 
     // MARK: - isNoOp
@@ -463,6 +789,14 @@ final class DrawerStateTests: XCTestCase {
         XCTAssertNil(uniqueSlot(width: 40, among: slots))
     }
 
+    func testAClosedWallShowingTheArchiveBoxIsToldApartFromTheHandle() {
+        // Closed on macOS 27: `]` shows the archive box, 35 wide; the handle is 7 + 2 wide
+        // and hidden. Each width still picks exactly one slot.
+        let slots = [slot(1378, 9), slot(2039, 35), slot(1500, 32)]
+        XCTAssertEqual(uniqueSlot(width: 35, among: slots), slot(2039, 35))
+        XCTAssertEqual(uniqueSlot(width: 9, among: slots), slot(1378, 9))
+    }
+
     func testMatchingWidthsAreAmbiguous() {
         XCTAssertNil(uniqueSlot(width: 23, among: [slot(1409, 23), slot(1969, 23)]))
     }
@@ -555,13 +889,83 @@ final class DrawerStateTests: XCTestCase {
     }
 
     func testRetriesThePressOnceAfterWaiting() {
-        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 0.6), alreadyRetried: false))
-        XCTAssertTrue(shouldRetryPress(.waiting(elapsed: passThroughRetryAfter), alreadyRetried: false))
-        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.0), alreadyRetried: true))
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 0.6), sincePress: 0.3, alreadyRetried: false))
+        XCTAssertTrue(shouldRetryPress(.waiting(elapsed: 2.0), sincePress: passThroughRetryAfter, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.0), sincePress: 2.0, alreadyRetried: true))
+    }
+
+    func testNeverRetriesBeforeTheFirstPressHasRun() {
+        // A slow menu bar can hold the press back; the time since the click is not enough.
+        XCTAssertFalse(shouldRetryPress(.waiting(elapsed: 2.5), sincePress: nil, alreadyRetried: false))
     }
 
     func testNeverRetriesOnceNotificationCenterIsOpenOrIdle() {
-        XCTAssertFalse(shouldRetryPress(.open, alreadyRetried: false))
-        XCTAssertFalse(shouldRetryPress(.idle, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.open, sincePress: 5, alreadyRetried: false))
+        XCTAssertFalse(shouldRetryPress(.idle, sincePress: 5, alreadyRetried: false))
+    }
+
+    // MARK: - shouldWalkForClocks
+
+    func testNoClockWalkWhenTheCloseReadFoundThemAll() {
+        XCTAssertFalse(shouldWalkForClocks(cached: 1, displays: 1, displaysChanged: false))
+        XCTAssertFalse(shouldWalkForClocks(cached: 2, displays: 2, displaysChanged: false))
+    }
+
+    func testClockWalkWhenAClockWasNotFound() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 0, displays: 1, displaysChanged: false))
+        XCTAssertTrue(shouldWalkForClocks(cached: 1, displays: 2, displaysChanged: false))
+    }
+
+    func testClockWalkWhenDisplaysChanged() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 1, displays: 1, displaysChanged: true))
+    }
+
+    func testClockWalkWhenNothingWasRead() {
+        XCTAssertTrue(shouldWalkForClocks(cached: 0, displays: 0, displaysChanged: false))
+    }
+
+    // MARK: - debounceDecision
+
+    func testDebounceWaitsWhileEventsKeepComing() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0, sinceLastEvent: 0), .wait)
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0.2, sinceLastEvent: 0.2), .wait)
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 1.5, sinceLastEvent: 0.1), .wait)
+    }
+
+    func testDebounceFiresAfterQuiet() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 0.4, sinceLastEvent: 0.4), .fire)
+    }
+
+    func testDebounceFiresAtMaximumWait() {
+        XCTAssertEqual(debounceDecision(sinceFirstEvent: 2.0, sinceLastEvent: 0.1), .fire)
+    }
+
+    // MARK: - shouldAbandonClockRefresh
+
+    func testClockRefreshStepsAsideForAQueuedRead() {
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: true, displaysChangedSince: false))
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: true, displaysChangedSince: true))
+    }
+
+    func testClockRefreshContinuesWhenNothingIsWaiting() {
+        XCTAssertFalse(shouldAbandonClockRefresh(closeOrRestoreQueued: false, displaysChangedSince: false))
+    }
+
+    func testClockRefreshIsAbandonedWhenStale() {
+        XCTAssertTrue(shouldAbandonClockRefresh(closeOrRestoreQueued: false, displaysChangedSince: true))
+    }
+
+    // MARK: - shouldWriteNotchDefaults
+
+    func testShouldWriteNotchDefaultsIsFalseWhenNothingChanged() {
+        XCTAssertFalse(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "a"))
+        XCTAssertFalse(shouldWriteNotchDefaults(storedVisible: nil, storedDisplays: "a", newVisible: nil, newDisplays: "a"))
+    }
+
+    func testShouldWriteNotchDefaultsIsTrueWhenAnythingChanged() {
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 2, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: nil, storedDisplays: nil, newVisible: 3, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: nil, newDisplays: "a"))
+        XCTAssertTrue(shouldWriteNotchDefaults(storedVisible: 3, storedDisplays: "a", newVisible: 3, newDisplays: "b"))
     }
 }

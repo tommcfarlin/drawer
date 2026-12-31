@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- On macOS 27, when the menu bar is so full that icons pile up under the notch, Drawer's menu and tooltip now say some icons are stacked and suggest quitting apps or dragging a few into the drawer when you try to close it.
+- If Drawer opens itself at launch because it could not restore a closed drawer, it keeps the apps you had hidden so they stay hidden next time, and a close attempted while the menu bar is too crowded no longer replaces your saved list.
+- If your menu bar is too full and one of Drawer's brackets is hidden under other icons, such as beside the notch, closing the drawer now stops and asks you to make room, instead of silently hiding almost nothing.
+- Drawer now remembers where the left bracket goes for each display setup, so moving between a laptop screen and an external monitor no longer puts it in the wrong place.
+
+### Changed
+- Drawer now reads the menu bar with fewer requests to macOS, so closing the drawer and restoring it at launch should be faster on macOS 27.
+- On macOS 27, closing the drawer now reads the menu bar once instead of twice, so it does less work in the background, and clicking the clock still opens Notification Center as before.
+- When many menu bar apps start at once while the drawer is closed on macOS 27, Drawer now waits a moment and updates its list of hidden apps once instead of after each one, so a newly started app's icon may take about half a second longer to appear.
+- On macOS 27, closing the drawer while Drawer is still looking up the clock in the background now takes priority and no longer waits for that lookup to finish.
+
 ## [0.3.3] - 2026-11-23
 
 ### Fixed

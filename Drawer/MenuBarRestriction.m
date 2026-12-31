@@ -25,8 +25,13 @@ static NSString *const DRFrameworkPath = @"/System/Library/PrivateFrameworks/Men
 
 /// System items are numbered; 0...255 keeps them all (0...63 drops Screen Mirroring).
 + (NSArray<NSNumber *> *)allSystemItems {
-    NSMutableArray *items = [NSMutableArray arrayWithCapacity:256];
-    for (NSInteger i = 0; i <= 255; i++) [items addObject:@(i)];
+    static NSArray<NSNumber *> *items;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray *all = [NSMutableArray arrayWithCapacity:256];
+        for (NSInteger i = 0; i <= 255; i++) [all addObject:@(i)];
+        items = [all copy];
+    });
     return items;
 }
 

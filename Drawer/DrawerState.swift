@@ -44,14 +44,14 @@ let bracketSize = CGSize(width: 7, height: 16)
 
 /// The filled rectangles that make up `[` (or `]` when `opening` is false), in points,
 /// with every edge on a whole device pixel at the given backing scale so the strokes
-/// stay crisp on non-Retina displays. The stroke is 1.5pt on Retina (3px) and 1px at 1x,
-/// where 1.5px would be smoothed across two pixels.
+/// stay crisp on non-Retina displays. The stroke is 2pt on Retina (4px) and 2px at 1x,
+/// as heavy as the strokes of the system's own menu bar icons.
 func bracketRects(opening: Bool, scale: CGFloat) -> [CGRect] {
     let px = { (points: CGFloat) in (points * scale).rounded() }
     let width = px(bracketSize.width)
     let height = px(bracketSize.height)
-    let stroke = max(1, (1.5 * scale - 0.25).rounded())
-    let inset = px(1)
+    let stroke = max(1, (2 * scale - 0.25).rounded())
+    let inset = px(0.5)
     let armEnd = px(6)
 
     // Built for `[` in device pixels, then mirrored for `]`.
@@ -97,7 +97,109 @@ func seededFrontPosition(savedWallPosition: Double?) -> Double? {
     savedWallPosition.map { Double(frontPreferredPosition(wallPosition: CGFloat($0))) }
 }
 
+/// The apps to hide when the drawer closes on macOS 27. A close you ask for hides what is
+/// between the brackets now. Restoring a closed drawer at launch also keeps the apps that
+/// were hidden last time, because login-item apps may not have started yet and so are
+/// not between the brackets.
+func hiddenAppsOnClose(inDrawer: [String], saved: [String], restoring: Bool) -> Set<String> {
+    restoring ? Set(inDrawer).union(saved) : Set(inDrawer)
+}
+
+/// What to write to the saved hidden-apps list after a close, or nil to leave it alone.
+/// Never replaces the list from an untrusted layout (see `chooseDisplay`). A close at
+/// launch never writes an empty list over a saved one. A trusted close you ask for may
+/// shrink the list, or empty it: that is your choice of what to hide.
+func hiddenAppsToSave(new: Set<String>, saved: [String], trusted: Bool, restoring: Bool) -> Set<String>? {
+    guard trusted else { return nil }
+    if restoring, new.isEmpty, !saved.isEmpty { return nil }
+    return new
+}
+
+/// Whether to delete the saved hidden-apps list when the menu bar is set to a state.
+/// Only an open you ask for forgets it: Drawer's own opens at launch (a refused restore,
+/// a menu bar that never settled, no Accessibility) must keep it for the next launch.
+func shouldForgetHiddenApps(newState: DrawerState, userInitiated: Bool) -> Bool {
+    newState == .open && userInitiated
+}
+
+/// The handle's position to put back at launch. The menu bar forgets the position of
+/// an item it remembers as hidden (macOS 27 hides the handle while closed), so Drawer
+/// keeps its own copy and uses it only when the menu bar has none.
+func handleSeedPosition(current: Double?, backup: Double?) -> Double? {
+    current ?? backup
+}
+
+/// A name for the current display setup: each display's size in points (`WxH`, plus `b`
+/// when built in), sorted and joined with commas. Display IDs aren't used (they can change
+/// after a reboot or a different dock port), nor is the backing scale. Two external
+/// displays of the same size look the same, which is accepted.
+func displaySignature(screens: [(width: Int, height: Int, isBuiltIn: Bool)]) -> String {
+    screens.map { "\($0.width)x\($0.height)" + ($0.isBuiltIn ? "b" : "") }.sorted().joined(separator: ",")
+}
+
+enum HandleSeed: Equatable { case keep, set(Double) }
+
+/// What to do with the menu bar's saved handle position at launch. A setup with a saved
+/// position overwrites whatever the (global) menu bar key holds, so undocking puts `[`
+/// back where it was for that setup. An unknown setup is left alone.
+func handleSeed(signature: String, map: [String: Double], current: Double?) -> HandleSeed {
+    guard let saved = map[signature] else { return .keep }
+    return .set(saved)
+}
+
+/// Whether to copy the handle's position into the per-setup backup. Only a position the
+/// menu bar itself saved, read while the layout was trusted (see `chooseDisplay`); a
+/// position worked out from the handle's frame might come from a bad layout.
+func shouldBackUp(trusted: Bool, derivedFromFrame: Bool) -> Bool {
+    trusted && !derivedFromFrame
+}
+
+/// Moves the old single backup into the map, for the current setup only, and never over
+/// an entry that already exists.
+func migratedHandleBackups(old: Double?, signature: String, map: [String: Double]) -> [String: Double] {
+    guard let old, map[signature] == nil else { return map }
+    var result = map
+    result[signature] = old
+    return result
+}
+
+/// How often, and for how long, to look again when a close can't find the brackets.
+let closeRetryInterval: TimeInterval = 0.1
+let closeRetryWindow: TimeInterval = 1.0
+
+/// Right after an open, the menu bar may not list the brackets yet. A close that can't
+/// find them then looks again for a moment before it refuses; a lasting miss still refuses.
+func shouldRetryClose(refusal: CloseRefusal?, sinceOpen: TimeInterval?, retriedFor: TimeInterval) -> Bool {
+    guard refusal == .notFound, let sinceOpen, sinceOpen < 2, retriedFor < closeRetryWindow else { return false }
+    return true
+}
+
+/// Whether the menu bar is showing where the clock is. `menuBarFrames` are the menu bar
+/// windows from the window list. When it can't tell (none found), it says yes, so a
+/// click on the clock is never ignored by mistake.
+func menuBarCovers(_ clock: CGRect, menuBarFrames: [CGRect]) -> Bool {
+    menuBarFrames.isEmpty || menuBarFrames.contains { $0.intersects(clock) }
+}
+
+/// Whether the launch restore should still run. It waits for the menu bar to settle, and
+/// if you opened or closed the drawer in the meantime, your change wins.
+func shouldContinueRestore(startedAtChange: Int, nowAtChange: Int) -> Bool {
+    startedAtChange == nowAtChange
+}
+
+/// Whether a reopen after a failed hide gets a menu that explains it. Only a close the
+/// user just made does; a failed refresh hours later would be a surprise with no cause.
+func shouldExplainReopen(lastChangeWasUserInitiated: Bool, causedByUserChange: Bool) -> Bool {
+    lastChangeWasUserInitiated && causedByUserChange
+}
+
 // MARK: - Bounce
+
+/// Whether the icon bounces. It never does when macOS Reduce Motion is on, and it does
+/// not when the user turned Drawer's animations off.
+func shouldAnimate(reduceMotion: Bool, userDisabled: Bool) -> Bool {
+    !reduceMotion && !userDisabled
+}
 
 /// How long the drawer icon's bounce lasts after opening or closing.
 let bounceDuration: TimeInterval = 0.35
@@ -116,11 +218,32 @@ func canClose(handleMinX: CGFloat?, wallMinX: CGFloat?) -> Bool {
 
 /// Why a close was refused: the brackets are in the wrong order, or Drawer couldn't
 /// find where they are. The two need different messages.
-enum CloseRefusal: Equatable { case misplaced, notFound }
+enum CloseRefusal: Equatable { case misplaced, notFound, crowded }
 
-func closeRefusal(handleMinX: CGFloat?, wallMinX: CGFloat?) -> CloseRefusal? {
+/// `handleClear` and `wallClear` say whether each bracket has a slot of its own in the
+/// menu bar. A bracket stacked under other icons (beside the notch) makes every x
+/// position meaningless, so `.crowded` outranks `.misplaced`. Both default to true,
+/// which is what macOS 26 (no slot data) uses.
+func closeRefusal(handleMinX: CGFloat?, wallMinX: CGFloat?, handleClear: Bool = true, wallClear: Bool = true) -> CloseRefusal? {
     guard handleMinX != nil, wallMinX != nil else { return .notFound }
+    guard handleClear, wallClear else { return .crowded }
     return canClose(handleMinX: handleMinX, wallMinX: wallMinX) ? nil : .misplaced
+}
+
+/// Which display's menu bar to read the drawer from. The first display where both
+/// brackets are clear wins and is trusted; otherwise the first one with the wall is
+/// returned untrusted (its layout may be stacked); otherwise nil.
+func chooseDisplay(_ candidates: [(hasWall: Bool, bothClear: Bool)]) -> (index: Int, trusted: Bool)? {
+    if let i = candidates.firstIndex(where: \.bothClear) { return (i, true) }
+    if let i = candidates.firstIndex(where: \.hasWall) { return (i, false) }
+    return nil
+}
+
+/// A frame from the two Accessibility values read together. Nil when either is missing
+/// (the read failed for that attribute) or the width is 0, so such an element is skipped.
+func assembledFrame(origin: CGPoint?, size: CGSize?) -> CGRect? {
+    guard let origin, let size, size.width > 0 else { return nil }
+    return CGRect(origin: origin, size: size)
 }
 
 /// One slot per distinct frame. macOS 27.0 lists a plain element and a group with the
@@ -140,9 +263,19 @@ func slotIndicesToKeep(frames: [CGRect], hasNoRole: [Bool]) -> [Int] {
 
 /// Whether a status item's window has a real on-screen position yet.
 /// While the menu bar is still laying out, frames can be empty or off every screen.
-func isPlaced(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+/// `isOnScreen` is the window list's flag, when it is known: beside a notch, an item can
+/// keep a frame inside the screen while it sits behind the notch, and is not on screen.
+func isPlaced(_ frame: CGRect, on screens: [CGRect], isOnScreen: Bool? = nil) -> Bool {
     guard frame.width > 0, frame.height > 0 else { return false }
+    if isOnScreen == false { return false }
     return screens.contains { $0.contains(frame) }
+}
+
+/// Whether the remembered notch fit needs writing to `UserDefaults`: only when the
+/// value or the display signature differs from what is stored. `newVisible` is nil when
+/// the key should be absent.
+func shouldWriteNotchDefaults(storedVisible: Int?, storedDisplays: String?, newVisible: Int?, newDisplays: String) -> Bool {
+    storedVisible != newVisible || storedDisplays != newDisplays
 }
 
 /// What a press on a drawer item should do.
@@ -302,6 +435,32 @@ func isClear(_ slot: MenuBarSlot, of others: [MenuBarSlot], tolerance: CGFloat =
     !others.contains { min(slot.maxX, $0.maxX) - max(slot.minX, $0.minX) > tolerance }
 }
 
+/// How many slots are stacked on top of another (overlapping by more than `isClear`'s
+/// tolerance): the icons macOS 27 piles up beside the notch when the menu bar is too full.
+func stackedSlotCount(_ slots: [MenuBarSlot]) -> Int {
+    slots.indices.filter { i in
+        !isClear(slots[i], of: slots.enumerated().filter { $0.offset != i }.map(\.element))
+    }.count
+}
+
+/// Dimmed lines for Drawer's menu (and, first line only, the tooltip) on macOS 27 when
+/// the last close read found stacked icons. Empty for 0. Dropped icons have no slot and
+/// stacked ones can't be named, so it never says which. While closed, it describes the
+/// open drawer.
+func crowdedHint(stackedCount: Int, drawerIsOpen: Bool) -> [String] {
+    guard stackedCount > 0 else { return [] }
+    if drawerIsOpen {
+        return [
+            String(localized: "Some Icons Are Stacked Under the Notch"),
+            String(localized: "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer"),
+        ]
+    }
+    return [
+        String(localized: "When Open, Some Icons Stack Under the Notch"),
+        String(localized: "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer"),
+    ]
+}
+
 /// macOS 27's Accessibility tree doesn't say which of Drawer's slots is which, so each
 /// item is told apart by width: AppKit reports its items' widths correctly even when
 /// their positions come from another display's copy. Nil unless exactly one matches.
@@ -330,10 +489,40 @@ func allowedApps(running: [String], hidden: Set<String>) -> [String] {
     return running.filter { !hidden.contains($0) && seen.insert($0).inserted }
 }
 
+/// The apps to allow on a refresh: every running app outside the drawer, plus the apps
+/// already allowed (they may have quit and will start again). So a helper that restarts
+/// never needs a new assertion. Hidden apps are never allowed.
+func allowedAppsOnRefresh(previous: Set<String>, running: [String], hidden: Set<String>) -> [String] {
+    let current = allowedApps(running: running, hidden: hidden)
+    let carried = previous.subtracting(hidden).subtracting(current).sorted()
+    return current + carried
+}
+
 /// Whether a running app outside the drawer is missing from the allowlist, so the
 /// assertion has to be replaced. Apps that quit can stay on it; they draw nothing.
 func allowlistNeedsRefresh(allowed: Set<String>, running: [String], hidden: Set<String>) -> Bool {
     running.contains { !hidden.contains($0) && !allowed.contains($0) }
+}
+
+/// Whether the clocks must be looked up with their own menu bar walk. A close's read
+/// already finds them (one per display); walk again only when it didn't read them all,
+/// when nothing was read, or when the displays changed.
+func shouldWalkForClocks(cached: Int, displays: Int, displaysChanged: Bool) -> Bool {
+    displaysChanged || displays == 0 || cached < displays
+}
+
+enum DebounceDecision: Equatable { case wait, fire }
+
+/// A trailing debounce with a ceiling: fire once events have been quiet for `delay`, or
+/// once the first one has waited `maxWait`, so a steady stream can't postpone it forever.
+func debounceDecision(sinceFirstEvent: TimeInterval, sinceLastEvent: TimeInterval, delay: TimeInterval = 0.4, maxWait: TimeInterval = 2) -> DebounceDecision {
+    sinceLastEvent >= delay || sinceFirstEvent >= maxWait ? .fire : .wait
+}
+
+/// Whether a running clock lookup should stop and be thrown away: someone is waiting on a
+/// close or restore read, or the result is already stale because the displays changed.
+func shouldAbandonClockRefresh(closeOrRestoreQueued: Bool, displaysChangedSince: Bool) -> Bool {
+    closeOrRestoreQueued || displaysChangedSince
 }
 
 // MARK: - Notification Center pass-through (macOS 27)
@@ -365,14 +554,17 @@ let passThroughOpenTimeout: TimeInterval = 3
 /// 27.0.1). Press after three times that.
 let passThroughPressDelay: TimeInterval = 0.3
 
-/// If Notification Center hasn't appeared this long after the first press, press once
-/// more. A press that works shows it within about 0.3 s, so this can't close it again.
+/// If Notification Center hasn't appeared this long after the first press actually ran,
+/// press once more. A press that works shows it within about 0.3 s, so this can't close
+/// it again. The time counts from the press, not from the click: the press can run late
+/// when the menu bar is busy.
 let passThroughRetryAfter: TimeInterval = 1.2
 
 /// Whether to press the clock a second time while waiting for Notification Center.
-func shouldRetryPress(_ phase: PassThroughPhase, alreadyRetried: Bool) -> Bool {
-    guard !alreadyRetried, case let .waiting(elapsed) = phase else { return false }
-    return elapsed >= passThroughRetryAfter
+/// `sincePress` is the time since the first press ran, or nil if it has not run yet.
+func shouldRetryPress(_ phase: PassThroughPhase, sincePress: TimeInterval?, alreadyRetried: Bool) -> Bool {
+    guard !alreadyRetried, case .waiting = phase, let sincePress else { return false }
+    return sincePress >= passThroughRetryAfter
 }
 
 /// One tick of watching Notification Center after the allowlist is released.

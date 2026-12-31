@@ -54,4 +54,26 @@ enum MenuBarWindows {
             return NotchedDisplay(screenMaxX: screen.frame.maxX, windows: items)
         }
     }
+
+    /// Whether the status item window at `frame` is on screen, according to the window
+    /// list. Nil when no notched display has a window there (no notch, or not found).
+    static func isOnScreen(itemAt frame: CGRect) -> Bool? {
+        for display in notchedDisplays() {
+            if let match = display.windows.first(where: { abs($0.minX - frame.minX) < 1 && abs($0.width - frame.width) < 1 }) {
+                return match.isOnScreen
+            }
+        }
+        return nil
+    }
+
+    /// The frames of the menu bar's own windows (layer 24). Empty if none are found.
+    static func menuBarFrames() -> [CGRect] {
+        guard let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return info.compactMap { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 24,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds), frame.height > 0 else { return nil }
+            return frame
+        }
+    }
 }

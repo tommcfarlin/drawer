@@ -39,6 +39,22 @@
       "comment": "Shown when the drawer can't close because Drawer couldn't locate its brackets in the menu bar",
       "extractionState": "manual"
     },
+    "Some Icons Are Stacked Under the Notch": {
+      "comment": "Dimmed menu line and tooltip on macOS 27 after a close attempt found icons stacked on top of each other because the menu bar is too full (beside the notch)",
+      "extractionState": "manual"
+    },
+    "When Open, Some Icons Stack Under the Notch": {
+      "comment": "Same hint while the drawer is closed; it describes the open drawer",
+      "extractionState": "manual"
+    },
+    "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer": {
+      "comment": "Second line of the crowded menu bar hint: what the user can do about it",
+      "extractionState": "manual"
+    },
+    "Make Room in the Menu Bar, Then Close the Drawer Again": {
+      "comment": "Shown when the drawer can't close because [ or ] is stacked under other icons (the menu bar is too full, for example beside the notch); quit or remove a few icons, then open and close again",
+      "extractionState": "manual"
+    },
     "Move [ to the Left of ] to Use the Drawer": {
       "comment": "Shown when the drawer can't close because [ is right of ]",
       "extractionState": "manual"
@@ -64,6 +80,15 @@
     },
     "Pressware": {
       "comment": "Company name",
+      "extractionState": "manual"
+    },
+    "Stops the icon from bouncing when the drawer opens or closes.": {
+      "extractionState": "manual"
+    },
+    "Turn Off Animations": {
+      "extractionState": "manual"
+    },
+    "Turn off animations": {
       "extractionState": "manual"
     },
     "Quit Drawer": {

@@ -14,7 +14,7 @@ Companion to [prd.md](prd.md). Describes how Drawer 0.3.0 is built.
 | Deployment target | macOS 26.0 |
 | Architectures | `arm64`, `x86_64` (universal) |
 | Language | Swift (Swift 5 language mode, matching Now Playing on Spotify) |
-| UI | SwiftUI app lifecycle + AppKit `NSStatusItem` |
+| UI | Plain AppKit (`main.swift`, `NSApplicationDelegate`) + `NSStatusItem` |
 | Tooling | Command line only: XcodeGen, `xcodebuild`, `make`. Opening Xcode is never required. |
 
 ### Why AppKit instead of `MenuBarExtra`
@@ -25,7 +25,7 @@ Now Playing on Spotify uses SwiftUI's `MenuBarExtra`. Drawer can't, because it n
 - direct control of a status item's `length`,
 - different behavior for left-click and right-click.
 
-`MenuBarExtra` supports none of these. Drawer keeps the SwiftUI `App` entry point and uses an `NSApplicationDelegateAdaptor` to own the status items.
+`MenuBarExtra` supports none of these. Drawer starts with plain AppKit (`main.swift` creates `NSApplication` and an `AppDelegate`) and links no SwiftUI. The delegate owns the status items.
 
 ## How hiding works
 
@@ -62,7 +62,7 @@ This key is undocumented AppKit behavior. The safety net keeps a future macOS ch
 
 ### Why images, not text
 
-Apple's Human Interface Guidelines say menu bar extras should be template images (ideally SF Symbols), not text. Text characters don't share the size, stroke weight, or vertical centering of the icons around them. The brackets are drawn in code on a 7×16pt canvas as filled rectangles from `bracketRects(opening:scale:)`. Every edge lands on a whole device pixel at the display's backing scale: the stroke is 3px (1.5pt) on Retina and 1px on 1x displays, where 1.5px would be smoothed across two pixels. The archive box is `archivebox` at 14pt regular. All three are `isTemplate = true`.
+Apple's Human Interface Guidelines say menu bar extras should be template images (ideally SF Symbols), not text. Text characters don't share the size, stroke weight, or vertical centering of the icons around them. The brackets are drawn in code on a 7×16pt canvas as filled rectangles from `bracketRects(opening:scale:)`. Every edge lands on a whole device pixel at the display's backing scale: the stroke is 4px (2pt) on Retina and 2px on 1x displays. The archive box is `archivebox` at 16pt medium. All three are `isTemplate = true`.
 
 This technique uses only public API and needs no permissions. It's the same basic approach used by Vanilla and Hidden Bar.
 
@@ -93,11 +93,14 @@ This technique uses only public API and needs no permissions. It's the same basi
 ### Closing and opening
 
 1. **Guard:** the allowlist must be available and Drawer must be trusted for Accessibility (`AXIsProcessTrustedWithOptions` prompts on a user's close). Otherwise closing is refused with a menu notice.
-2. **Find the drawer:** `MenuBarLayout.displays()` reads each display's slots. Drawer's slots are the ones owned by its own process; they're told apart by width (`uniqueSlot(width:among:)`), matching each item's AppKit window width, which is reliable even when its position isn't. The handle is `handleExtraLength` (2pt) longer than its image so it's never as wide as the wall. The display used is the first where both brackets are clear of other slots (`isClear`), i.e. not stacked in the overflow menu beside a notch.
-3. `canClose` compares those slots' x.
+2. **Find the drawer:** `MenuBarLayout.displays()` reads each display's slots. Drawer's slots are the ones owned by its own process; they're told apart by width (`uniqueSlot(width:among:)`), matching each item's AppKit window width, which is reliable even when its position isn't. The handle is `handleExtraLength` (2pt) longer than its image so it's never as wide as the wall. `chooseDisplay` picks the first display where both brackets are clear of other slots (`isClear`), i.e. not stacked in the overflow menu beside a notch (trusted); if none qualifies it falls back to the first display with the wall (untrusted).
+3. **Refusals** (`closeRefusal`, before anything is saved): `.notFound` if a slot is missing (retried briefly right after an open); `.crowded` if either bracket is stacked under other icons (`isClear` false, never retried; notice "Make Room in the Menu Bar, Then Close the Drawer Again"), since x positions mean nothing then; `.misplaced` if `canClose` finds `[` right of `]`. A refused launch restore shows no notice and no beep, and keeps the saved hidden apps. Each user-initiated `setState` clears the last notice first.
 4. **Apps in the drawer:** `owners(between:and:in:)` lists the owners of slots between the brackets, minus Drawer and `MenuBarAgent` (system items), as bundle IDs.
 5. **Close:** activate an assertion allowing `allowedApps(running:hidden:)` (every running app except those), hide the handle (`isVisible = false`; it comes back to the same spot), and set the wall's image to the archive box. The archive box bounces on the wall. The front is never shown on macOS 27.
-6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
+6. **While closed:** key-value observing of `NSWorkspace.runningApplications` refreshes the assertion so a newly launched app's icons show. `didLaunchApplicationNotification` isn't used: macOS doesn't post it for accessory (`LSUIElement`) apps, which most menu bar apps are. A burst of changes is merged: a quit is skipped by comparing the running-app count (no array is built), and any other change restarts a 0.4 s timer (`debounceDecision`, at most 2 s after the first change of the burst), so ten launches in a second refresh once; a new app's icon shows about 0.4 s later than it would without the wait. Opening the drawer cancels a waiting refresh, and a close during the wait refreshes directly, leaving the waiting one nothing to do. The assertion is only replaced when `allowlistNeedsRefresh` finds a running app outside the drawer that isn't allowed yet, since helper processes start and stop constantly. Processes without a bundle ID can't be allowed, so their icons stay hidden until the drawer opens.
+7. **Across launches:** the hidden bundle IDs are saved (`DrawerHiddenApps` in `UserDefaults`) when the drawer closes and cleared only when you open the drawer yourself (`shouldForgetHiddenApps`): an open Drawer does at launch (a refused restore, a menu bar that never settled, no Accessibility) keeps it for next time. A close writes it only from a trusted layout, and a launch restore never writes an empty list over a saved one (`hiddenAppsToSave`). When Drawer restores a closed drawer at launch, it hides those apps too (`hiddenAppsOnClose`), because a login-item app may not have started yet and so isn't between the brackets. A close you ask for starts the set fresh. An app that was never in the drawer still shows when it launches.
+8. **The handle's position (macOS 27):** the handle is hidden while closed, and the menu bar discards the position of an item it remembers as hidden. Before hiding it, Drawer copies its position into a map with one entry per display setup (`DrawerHandleSavedPositions`, keyed by `displaySignature`: each display's size in points, `b` if built in, sorted). It only copies a position the menu bar itself saved and only on a close that read a clear layout (`shouldBackUp`; a position worked out from the handle's frame is never copied). At launch, it forgets the hidden flag and, if the current setup has an entry, writes it over the menu bar's (global) position (`handleSeed`); an unknown setup is left alone. The old single `DrawerHandleSavedPosition` is moved into the current setup's entry once (`migratedHandleBackups`), then removed. A display change while Drawer runs doesn't reseed.
+9. **Threading:** every read of the menu bar through Accessibility (`MenuBarLayout.displays()` and `clocks()`) runs on `accessibilityQueue`, never on the main thread. Each element's position, size, role, children (and identifier, for the clock search) come back in one `AXUIElementCopyMultipleAttributeValues` call instead of one call per attribute; an attribute that fails reads as missing and skips only that element. Opening the drawer reads nothing. A close reads the layout in the background, then finishes on the main thread. If the drawer changed while the read ran, or a launch restore finds that you already opened or closed it, the newer change wins. A second click while a close read is running does nothing. All reads share one serial queue (`accessibilityQueue`, user-initiated), so two never overlap. The close read and the launch-restore poll are waited on, so they run at `.userInitiated`; only the clock lookup runs at `.utility`. The lookup checks `ReadGate` between windows and slots and stops (`shouldAbandonClockRefresh`) when a close or restore read is queued or a newer lookup replaced it, then drops its result; a close waits at most for the one element read in flight (0.5 s timeout), and the close starts its own clock lookup (or takes the clocks from its read).
 7. **Open:** invalidate the assertion, show the handle, and restore `]`.
 8. **Launch:** restoring waits until the handle's and wall's slots are found and stop moving (not AppKit frames). Without Accessibility, Drawer opens.
 
@@ -105,9 +108,9 @@ This technique uses only public API and needs no permissions. It's the same basi
 
 Any menu bar allowlist assertion blocks Notification Center for as long as it's held. Clicking the clock does nothing. This was measured on macOS 27.0.1: a standalone assertion that allowed all 182 running apps and every system item still blocked it, and Control Center was not affected. `MBAssessmentModeConfiguration` has no setting for it. So while the drawer is closed, Drawer passes clock clicks through:
 
-1. When closing, Drawer installs a global left-mouse-down monitor (`NSEvent.addGlobalMonitorForEvents`; Accessibility already allows it). It also finds the clock on every display's menu bar ahead of time, because the lookup takes 0.4–2.5 s: `MenuBarLayout.clocks()` returns the `com.apple.menuextra.clock` element and its slot's frame. Drawer finds the clocks again when displays change.
+1. When closing, Drawer installs a global left-mouse-down monitor (`NSEvent.addGlobalMonitorForEvents`; Accessibility already allows it). It also needs the clock on every display's menu bar ahead of time, because the lookup takes 0.4–2.5 s. The close's own menu bar read (`displays()`) finds each display's clock in the same walk, searching only the slots `MenuBarAgent` owns and stopping at the first match, so a close makes one walk (`shouldWalkForClocks` decides when it didn't find them all). `MenuBarLayout.clocks()` is the separate walk, used when a clock is missing and for the retry below; it returns the `com.apple.menuextra.clock` element and its slot's frame. Drawer walks for the clocks again when displays change.
 2. A mouse-down inside a clock's slot (AppKit point converted with `topLeftPoint(fromAppKit:mainDisplayMaxY:)`, hit-tested against the cached frames) releases the assertion. The drawer's icons show while Notification Center is open.
-3. Releasing the assertion doesn't revive the original click (Notification Center never opened in 3 of 3 tries), so Drawer presses the clock with `AXPress` on a background queue. The block lifts a moment after the release: a press within 50 ms of it is ignored, and one 100 ms or later works (measured, 8 of 8). So Drawer presses after `passThroughPressDelay` (0.3 s). If the cached element went stale, it looks for the clock again once. Notification Center appears about 0.1–0.3 s after a press that works. If it hasn't appeared after `passThroughRetryAfter` (1.2 s), Drawer presses once more (`shouldRetryPress`).
+3. Releasing the assertion doesn't revive the original click (Notification Center never opened in 3 of 3 tries), so Drawer presses the clock with `AXPress` on a background queue. The block lifts a moment after the release: a press within 50 ms of it is ignored, and one 100 ms or later works (measured, 8 of 8). So Drawer presses after `passThroughPressDelay` (0.3 s). If the cached element went stale, it looks for the clock again once. Notification Center appears about 0.1–0.3 s after a press that works. Presses run on their own queue, so a slow clock lookup never holds one back. If Notification Center hasn't appeared `passThroughRetryAfter` (1.2 s) after the first press actually ran, Drawer presses once more (`shouldRetryPress`); the time counts from the press, not the click. Opening the drawer, or the end of the pass-through, cancels a press that is still waiting.
 4. Every 0.2 s, `passThroughStep` checks whether Notification Center's window (owner `Notification Center`, layer 21) is on screen. When it closes, or if it never appears within `passThroughOpenTimeout` (3 s), the assertion is activated again if the drawer is still closed. `refreshRestriction()` does nothing while a pass-through is in progress, so launching an app can't re-hide the icons early.
 5. Opening the drawer stops watching and ends any pass-through.
 
@@ -125,7 +128,7 @@ Limits: only clock clicks pass through. The trackpad swipe from the right edge a
 | `Makefile` | `make project`, `make build`, `make test`, `make run`, `make icon`, `make clean` |
 | `scripts/make-icon.swift` | Renders 🗄️ to a 1024×1024 PNG; `make icon` then fills the `AppIcon.appiconset` sizes with `sips` |
 | `scripts/AppIcon.Contents.json` | `Contents.json` copied into the icon set by `make icon` |
-| `Drawer/DrawerApp.swift` | `@main` SwiftUI `App`; `NSApplicationDelegateAdaptor`; an empty `Settings` scene |
+| `Drawer/main.swift` | Plain AppKit entry point: creates `NSApplication`, holds the `AppDelegate` in a top-level constant (the application's delegate is weak), runs |
 | `Drawer/AppDelegate.swift` | Creates `StatusBarController` on launch |
 | `Drawer/StatusBarController.swift` | Owns the three status items, handles clicks, applies state, restores state at launch, right-click menu, About panel |
 | `Drawer/MenuBarWindows.swift` | Reads each notched display's status item windows (positions, widths, on-screen) from the window list; no permissions (macOS 26) |
@@ -146,7 +149,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 |--------|----------|
 | `enum DrawerState: String { case open, closed }` | `toggled`; `showsFront` (closed only); `menuActionTitle` ("Close Drawer" / "Open Drawer") |
 | `enum DrawerPart { handle, wall, front }` | `accessibilityLabel(for:)`; `accessibilityHelp(for: DrawerState)` |
-| `shouldPassThrough(state:usesAllowlist:phase:clickIsOnClock:)`, `passThroughStep(_:notificationCenterOpen:interval:)`, `topLeftPoint(fromAppKit:mainDisplayMaxY:)`, `isClockClick(at:clockFrames:)`, `shouldRetryPress(_:alreadyRetried:)` | Notification Center pass-through on macOS 27 (see **Notification Center while closed**) |
+| `shouldPassThrough(state:usesAllowlist:phase:clickIsOnClock:)`, `passThroughStep(_:notificationCenterOpen:interval:)`, `topLeftPoint(fromAppKit:mainDisplayMaxY:)`, `isClockClick(at:clockFrames:)`, `shouldRetryPress(_:sincePress:alreadyRetried:)` | Notification Center pass-through on macOS 27 (see **Notification Center while closed**) |
 | `isNoOp(current:requested:userInitiated:)` | `true` when the user asks for the current state; launch restores always apply |
 | `clickAction(eventType:modifiers:)` | `.showMenu` for right-up or Control + left-up; otherwise `.toggle` |
 | `bracketSize`, `bracketRects(opening:scale:)` | Pixel-aligned rectangles for `[` / `]` |
@@ -156,7 +159,7 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `preferredPosition(itemMaxX:screenMaxX:)` | `screenMaxX - itemMaxX` |
 | `frontPreferredPosition(wallPosition:)` | `wallPosition - 1` |
 | `canClose(handleMinX:wallMinX:)` | `true` only if both are known and the handle is strictly left of the wall |
-| `isPlaced(_:on:)` | `true` if the frame has size and sits entirely inside one of the screens |
+| `isPlaced(_:on:isOnScreen:)` | `true` if the frame has size and sits entirely inside one of the screens, and the window list (when known) does not say it is off screen. Beside a notch, an item behind the notch keeps an in-screen frame; the closed-drawer safety net uses the flag from `MenuBarWindows.isOnScreen(itemAt:)` to reopen the drawer |
 | `restoredState(from:)` | Saved raw value, or `.open` if it's missing or unrecognized |
 | `usesMenuBarAllowlist(majorVersion:)` | `true` from macOS 27 |
 | `struct MenuBarSlot` | A slot's `minX` and `width` from the Accessibility tree |
@@ -166,6 +169,24 @@ These live at file scope, or as a value type, so the non-hosted test target can 
 | `owners(between:and:in:)` | Owners of slots between the handle and the wall, in order, each once |
 | `allowedApps(running:hidden:)` | Running bundle IDs minus the drawer's, each once |
 | `allowlistNeedsRefresh(allowed:running:hidden:)` | `true` if a running app outside the drawer isn't on the allowlist yet |
+| `handleSeedPosition(current:backup:)` | the old single-backup rule (`current ?? backup`); no longer used by the app |
+| `displaySignature(screens:)` | the display setup's name: sorted `WxH` (+`b` if built in), comma-joined |
+| `handleSeed(signature:map:current:)` | `.set` the setup's saved position, or `.keep` for an unknown setup |
+| `shouldBackUp(trusted:derivedFromFrame:)` | back up only a menu-bar-saved position from a trusted close |
+| `migratedHandleBackups(old:signature:map:)` | moves the old backup into the current setup's entry, never over an existing one |
+| `hiddenAppsOnClose(inDrawer:saved:restoring:)` | the apps to hide on close; a launch restore also keeps last time's apps |
+| `stackedSlotCount(_:)` | how many slots overlap another by more than `isClear`'s tolerance |
+| `crowdedHint(stackedCount:drawerIsOpen:)` | the dimmed menu/tooltip lines for a crowded macOS 27 menu bar; none for 0; never names icons |
+| `assembledFrame(origin:size:)` | a rect from a batched read's position and size; nil if either is missing or the width is 0 |
+| `hiddenAppsToSave(new:saved:trusted:restoring:)` | what to write to the saved list after a close, or nil to leave it: nil when untrusted; nil for a restore that would empty a non-empty list; else the new set |
+| `shouldForgetHiddenApps(newState:userInitiated:)` | delete the saved list only for an open you ask for |
+| `allowedAppsOnRefresh(previous:running:hidden:)` | each refresh extends the allowlist with the apps already on it, so a helper that quits and restarts needs no new assertion; opening clears the set |
+| `closeRefusal(handleMinX:wallMinX:handleClear:wallClear:)` | `.notFound`, then `.crowded` (a bracket stacked; the flags default to true), then `.misplaced`, else nil |
+| `chooseDisplay(_:)` | first display with both brackets clear (trusted), else first with the wall (untrusted), else nil |
+| `shouldRetryClose(refusal:sinceOpen:retriedFor:)` | a close that can't find the brackets within 2 s of an open looks again every 0.1 s for up to 1 s before it refuses |
+| `menuBarCovers(_:menuBarFrames:)` | a click on the clock only passes through if the menu bar window is where the clock is (not auto-hidden or in full screen); with no menu bar window found it says yes |
+| `shouldContinueRestore(startedAtChange:nowAtChange:)` | the launch restore gives up if you opened or closed the drawer while it waited; if the menu bar never settles it opens the drawer and saves that |
+| `shouldExplainReopen(lastChangeWasUserInitiated:causedByUserChange:)` | a failed hide shows the explanatory menu only for the close you just made; a failed background refresh only logs. A failed refresh also drops the old assertion |
 
 ## `StatusBarController`
 
@@ -192,7 +213,7 @@ Opening and closing are instant; the motion is a quick bounce on Drawer's own ic
 - **Close:** the archive box bounces with SF Symbols' native `.bounce` effect (`NSImageView.addSymbolEffect`).
 - **Open:** `]` bounces with a Core Animation scale keyframe (`bounceScales` 1 → 0.82 → 1.1 → 1 over `bounceDuration`, 0.35 s), since SF Symbols has no bracket and symbol effects only work on symbol images.
 - For the bounce, the button's image is swapped for a clear placeholder of the same size plus an `NSImageView` overlay, then restored. Clearing the image instead would shrink the item to the menu bar's 16pt minimum and shift its neighbors.
-- Only for user-initiated changes, and skipped when Reduce Motion is on. Launch restores and safety-net reopens don't bounce.
+- Only for user-initiated changes, and skipped when Reduce Motion is on or the user chose Turn Off Animations (`shouldAnimate(reduceMotion:userDisabled:)`; saved as `DrawerAnimationsOff`, off by default). Launch restores and safety-net reopens don't bounce.
 
 ### Reopening from outside
 
@@ -227,6 +248,8 @@ The menu is built each time it opens (`makeMenu(notice:)`), so its first item re
 | — | separator (only after a notice) |
 | Close Drawer / Open Drawer | `state.menuActionTitle`; same as a left-click, including the refusal notice |
 | — | separator |
+| Turn Off Animations | Toggles `DrawerAnimationsOff` in `UserDefaults`; checkmark shows the current choice |
+| — | separator |
 | How to Use Drawer… | Opens `https://github.com/tommcfarlin/drawer#setup` |
 | About Drawer | `NSApp.activate()` then `orderFrontStandardAboutPanel(options:)` |
 | — | separator |
@@ -248,6 +271,8 @@ The About panel mirrors `SpotifyNotificationsApp.aboutCredits` from Now Playing 
 ```
 log stream --level debug --predicate 'subsystem == "co.pressware.drawer"'
 ```
+
+Slow paths are also timed with signposts (`OSSignposter`, category `perf`, `Drawer/Signposts.swift`): `displays`, `clocks`, `refreshRestriction` and `launchToFirstItem`. See `docs/perf-baseline.md` for the baseline, how to record, and `scripts/dump-menubar.swift` (a read-only dump of the menu bar slots for diffing).
 
 ## Notch (0.2.0)
 
@@ -284,6 +309,10 @@ No permission-free fix can reveal hidden icons: the notch hides a leftmost run, 
 
 On every state change (0.4 s later, retrying up to five times, 0.4 s apart, while positions are still unknown), each time the menu opens, and on `NSApplication.didChangeScreenParametersNotification`. There's no polling. A tooltip can be briefly stale after you ⌘-drag icons; opening the menu or changing state refreshes it.
 
+### Crowded menu bar on macOS 27 (0.5.0)
+
+macOS 27 has no window list to measure, but the Accessibility slots from a close read show icons stacked on top of each other (`stackedSlotCount`), and icons macOS dropped have no slot at all, so the hint says "some icons" and never names them. Each close read (including a refused one) stores the count for the chosen display in memory (`lastStackedCount`); opening reads nothing and adds no read, and a display change forgets it. `crowdedHint(stackedCount:drawerIsOpen:)` gives the dimmed menu lines (shown only when no refusal notice is) and the first line goes in the tooltip of `]`. Nothing opens or closes by itself. The wording differs from the refusal notice ("Make Room in the Menu Bar, Then Close the Drawer Again"). A hint without a close attempt would need a background read after an open; that was decided against.
+
 ## Persistence
 
 | Key | Store | Type | Default | Purpose |
@@ -292,6 +321,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 | `notchVisibleWhenOpen` | `UserDefaults` | Int | — | Drawer icons that fit beside the notch when last measured open |
 | `notchDisplays` | `UserDefaults` | String | — | Notched displays that measurement applies to |
 | `NSStatusItem Preferred Position DrawerHandle` | `UserDefaults` (managed by AppKit) | Number | — | Where the user dragged `[` |
+| `DrawerHandleSavedPositions` | `UserDefaults` (written by Drawer) | Dictionary `[display setup: Double]` | — | Drawer's copy of `[`'s position per display setup (replaces `DrawerHandleSavedPosition`) |
 | `NSStatusItem Preferred Position DrawerWall` | `UserDefaults` (managed by AppKit; recorded by Drawer if missing) | Number | — | Where `]` is |
 | `NSStatusItem Preferred Position DrawerFront` | `UserDefaults` (written by Drawer before showing the front) | Number | — | Puts the closed drawer just right of the wall |
 | `migratedFromSandbox` | `UserDefaults` | Bool | — | Settings were copied from the 0.2.0 sandbox container |
@@ -312,6 +342,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 | App quits while closed | All three items disappear and the hidden icons reappear. On relaunch the closed state is restored |
 | macOS 27: Accessibility not allowed | Closing is refused with a notice, after the system prompt; launching closed opens instead |
 | macOS 27: allowlist missing or fails | Closing is refused, or the drawer reopens, with "This Version of macOS Can't Hide Menu Bar Icons" |
+| macOS 27: a bracket is stacked under other icons (full menu bar beside the notch) | Closing is refused with "Make Room in the Menu Bar, Then Close the Drawer Again"; nothing is hidden or saved |
 | macOS 27: an app has icons inside and outside the drawer | The whole app hides |
 | macOS 27: an app launches while closed | Its icons show (the assertion is refreshed), menu bar-only apps included |
 | macOS 27: Drawer run from outside `/Applications` | macOS doesn't draw its items under the assertion, so the archive box is missing; opening Drawer again opens the drawer |
@@ -334,7 +365,7 @@ On every state change (0.4 s later, retrying up to five times, 0.4 s apart, whil
 
 - **macOS 27: AirDrop, Focus, and Now Playing hide while closed,** under any allowlist tried.
 - **macOS 27: private API.** The allowlist is undocumented; a macOS update could remove it (Drawer then refuses to close).
-- **macOS 27: no notch hint.** It measured the window list, which is empty on macOS 27.
+- **macOS 27: no notch measurement.** The window list is empty on macOS 27, so the notch hint is replaced by the crowded-menu-bar hint (see Notch), which only knows what the last close attempt read.
 
 - **Notch hint can be briefly stale:** it's refreshed on state changes, menu opens, and display changes, not while you ⌘-drag icons.
 
@@ -358,7 +389,7 @@ make test   # xcodegen generate && xcodebuild test -scheme Drawer -destination '
 
 Test files live in `DrawerTests/`.
 
-Unit tests (80):
+Unit tests (159):
 
 - `toggled`, `showsFront`, `closedSymbolName`, `menuActionTitle`.
 - VoiceOver: each part's label is distinct, and help matches the next action.
@@ -366,11 +397,21 @@ Unit tests (80):
 - `clickAction`: right-up and Control + left-up → menu; left-up, no event, and key-down → toggle.
 - Bounce: keyframes start and end at rest, key times match and span the duration, and the bounce stays subtle (under 0.5 s, scale 0.8–1.15).
 - Notch while closed: "When Open, …" wording; `notchFitToExplain` shows nothing without a notch, uses the current fit when open, the last open fit when closed or unmeasured, and always the outside warning.
+- `shouldWalkForClocks`: no extra walk when the close read found every display's clock; a walk when one is missing, nothing was read, or the displays changed.
+- `debounceDecision`: waits while events keep coming (0/0, 0.2/0.2, 1.5/0.1), fires after 0.4 s of quiet, and fires at the 2 s maximum wait.
+- `shouldAbandonClockRefresh`: a queued close or restore read, or a stale result after a display change, abandons a clock lookup; otherwise it continues.
 - Notch: `notchHint` for all fit (none), many/one/zero visible, and the outside-doesn't-fit warning; the warning outranks partly hidden.
 - Notch: `notchFit` for partly hidden (with tolerance), all fit, none fit, wall hidden, closed with the front showing or hidden, unknown wall; right-edge offsets round-trip across displays; `worst` picks the most serious result.
+- `closeRefusal` crowded, ordering and defaults; a crowded close is never retried; `chooseDisplay`; a stacked bracket from the notched menu bar is not clear.
+- `displaySignature`, `handleSeed`, `shouldBackUp` and `migratedHandleBackups` (per-display handle position).
+- `stackedSlotCount` (the real six stacked slots, end to end, tolerance) and `crowdedHint`.
+- `assembledFrame`: missing position, missing size and zero width each give nil.
+- `hiddenAppsToSave` (untrusted, smaller, empty, restoring) and `shouldForgetHiddenApps`.
 - `seededFrontPosition`: follows the wall's saved position; nothing without one.
 - `isNoOp`: a user request for the current state does nothing; a launch restore always applies.
-- `bracketRects`: edges on the pixel grid at 1x and 2x; 1px stroke at 1x and 1.5pt at 2x; `]` mirrors `[`; always inside the canvas.
+- `bracketRects`: edges on the pixel grid at 1x and 2x; 2px stroke at 1x and 2pt at 2x; `]` mirrors `[`; always inside the canvas.
+- Fixtures from the notched laptop (December 30, 2026) and a two-display setup: the stacked open bar runs through `isClear`, `chooseDisplay` and `closeRefusal` to `.crowded` (untrusted, never retried); the closed bar has nothing stacked; two displays pick the clear bar in either order; docking and undocking get their own `displaySignature` and `handleSeed`.
+- `shouldWriteNotchDefaults`: no write when the stored fit and display signature match; a write when either differs or is missing.
 - macOS 27: the allowlist starts at 27; stacked slots aren't clear; Drawer's slots are told apart by width, and equal widths are ambiguous; owners between the brackets (measured layout), none in an empty drawer; allowed apps leave out the drawer's, once each.
 
 Command-line checks on macOS 27 read `MenuBarAgent`'s Accessibility tree from a trusted terminal, and press Drawer's items through its `AXExtrasMenuBar`.
@@ -388,13 +429,13 @@ Manual QA checklist:
 - No hover highlight or empty space appears next to `]` while open.
 - Quit and relaunch in each state; the state is restored.
 - Drag `[` to the right of `]`; closing is refused with a beep.
-- Right-click or Control-click any of the three items: Close/Open Drawer, How to Use Drawer…, About Drawer, Quit Drawer. About shows 🗄️, the tagline, and working links.
+- Right-click or Control-click any of the three items: Close/Open Drawer, Turn Off Animations (checkable), How to Use Drawer…, About Drawer, Quit Drawer. About shows 🗄️, the tagline, and working links.
 - Drag `[` right of `]` and click: beep plus the explanation menu.
 - Hover each item: the tooltip matches what a click will do.
 - With the drawer closed, open Drawer again: the drawer opens.
 - VoiceOver: distinct labels, VO-Space toggles, VO-Command-Space → Show Menu.
 - On a 1x display the brackets look as crisp as neighboring SF Symbols.
-- Closing: the archive box bounces. Opening: `]` bounces. Neither shifts neighboring icons; with Reduce Motion on, neither bounces.
+- Closing: the archive box bounces. Opening: `]` bounces. Neither shifts neighboring icons; with Reduce Motion on or Turn Off Animations checked, neither bounces.
 - Light and dark menu bar, and a tinted/transparent menu bar: `[`, `]`, and the archive box stay legible and match neighboring icons.
 - Intel and Apple silicon builds run.
 
@@ -414,6 +455,7 @@ Manual QA checklist:
 
 ### Always
 
+- Release build settings: `DEAD_CODE_STRIPPING = YES` (about 5 KB smaller on the universal binary, 929,360 to 924,624 bytes). Tried and rejected: `LLVM_LTO = YES_THIN` (no gain on top of dead-code stripping) and `SWIFT_OPTIMIZATION_LEVEL = -Osize` (38 KB larger). The build stays universal (`ARCHS_STANDARD`; `lipo -archs` prints `x86_64 arm64`).
 - App icon: `make icon` renders 🗄️ with `scripts/make-icon.swift`, then generates every size with `sips`.
 - No Sparkle or other auto-update mechanism.
 - Versioning: SemVer. `0.1.0` is for personal use; `1.0.0` is the first public release.
