@@ -7,6 +7,10 @@
     "Allow Drawer in Accessibility Settings to Close the Drawer": {
       "extractionState": "manual"
     },
+    "Can't Find the Drawer in the Menu Bar": {
+      "comment": "Shown when the drawer can't close because Drawer couldn't locate its brackets in the menu bar",
+      "extractionState": "manual"
+    },
     "Click to close the drawer.": {
       "extractionState": "manual"
     },
@@ -35,32 +39,16 @@
     "How to Use Drawer…": {
       "extractionState": "manual"
     },
-    "Can't Find the Drawer in the Menu Bar": {
-      "comment": "Shown when the drawer can't close because Drawer couldn't locate its brackets in the menu bar",
-      "extractionState": "manual"
-    },
-    "Some Icons Are Stacked Under the Notch": {
-      "comment": "Dimmed menu line and tooltip on macOS 27 after a close attempt found icons stacked on top of each other because the menu bar is too full (beside the notch)",
-      "extractionState": "manual"
-    },
-    "When Open, Some Icons Stack Under the Notch": {
-      "comment": "Same hint while the drawer is closed; it describes the open drawer",
-      "extractionState": "manual"
-    },
-    "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer": {
-      "comment": "Second line of the crowded menu bar hint: what the user can do about it",
-      "extractionState": "manual"
-    },
-    "Make Room in the Menu Bar, Then Close the Drawer Again": {
-      "comment": "Shown when the drawer can't close because [ or ] is stacked under other icons (the menu bar is too full, for example beside the notch); quit or remove a few icons, then open and close again",
-      "extractionState": "manual"
-    },
     "Move [ to the Left of ] to Use the Drawer": {
       "comment": "Shown when the drawer can't close because [ is right of ]",
       "extractionState": "manual"
     },
     "No Drawer Icons Fit Beside the Notch": {
       "comment": "Notch hint: none of the drawer's icons are visible beside the MacBook notch",
+      "extractionState": "manual"
+    },
+    "Not Enough Room in the Menu Bar": {
+      "comment": "First dimmed line of the menu when a close is refused because the menu bar is too full. Shown when the drawer can't close because [ or ] is stacked under other icons (the menu bar is too full, for example beside the notch)",
       "extractionState": "manual"
     },
     "Only the %lld Icons Nearest ] Fit Beside the Notch": {
@@ -82,20 +70,26 @@
       "comment": "Company name",
       "extractionState": "manual"
     },
-    "Stops the icon from bouncing when the drawer opens or closes.": {
-      "extractionState": "manual"
-    },
-    "Turn Off Animations": {
-      "extractionState": "manual"
-    },
-    "Turn off animations": {
+    "Quit Apps You Don't Need, or ⌘-Drag Some Icons Into the Drawer": {
+      "comment": "Second line of the crowded menu bar hint: what the user can do about it",
       "extractionState": "manual"
     },
     "Quit Drawer": {
       "extractionState": "manual"
     },
+    "Quit Some Apps, Then Try Again": {
+      "comment": "Second dimmed line: what to do about a full menu bar",
+      "extractionState": "manual"
+    },
     "Show Menu": {
       "comment": "Accessibility action that opens the drawer menu",
+      "extractionState": "manual"
+    },
+    "Some Icons Are Stacked Under the Notch": {
+      "comment": "Dimmed menu line and tooltip on macOS 27 after a close attempt found icons stacked on top of each other because the menu bar is too full (beside the notch)",
+      "extractionState": "manual"
+    },
+    "Stops the icon from bouncing when the drawer opens or closes.": {
       "extractionState": "manual"
     },
     "The Menu Bar Is Too Full to Close the Drawer": {
@@ -113,6 +107,12 @@
       "comment": "Notch warning: the icons right of ] don't fit beside the MacBook notch",
       "extractionState": "manual"
     },
+    "Turn Off Animations": {
+      "extractionState": "manual"
+    },
+    "Turn off animations": {
+      "extractionState": "manual"
+    },
     "When Open, No Drawer Icons Fit Beside the Notch": {
       "comment": "Notch hint while closed: none of the drawer's icons fit beside the notch when open",
       "extractionState": "manual"
@@ -123,6 +123,14 @@
     },
     "When Open, Only the Icon Nearest ] Fits Beside the Notch": {
       "comment": "Notch hint while closed: one drawer icon fits when open",
+      "extractionState": "manual"
+    },
+    "When Open, Some Icons Stack Under the Notch": {
+      "comment": "Same hint while the drawer is closed; it describes the open drawer",
+      "extractionState": "manual"
+    },
+    "Why Can't I Close the Drawer…": {
+      "comment": "Menu item that opens the help page about a full menu bar",
       "extractionState": "manual"
     },
     "⌘-Drag Some Icons Into the Drawer": {
