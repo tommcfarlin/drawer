@@ -238,6 +238,40 @@ func closeRefusal(handleMinX: CGFloat?, wallMinX: CGFloat?, handleClear: Bool = 
     return canClose(handleMinX: handleMinX, wallMinX: wallMinX) ? nil : .misplaced
 }
 
+/// What Drawer's menu says when it explains a refusal: dimmed lines, and optionally an
+/// enabled item that opens a help page.
+struct MenuNotice: Equatable {
+    var lines: [String]
+    var help: (title: String, url: URL)?
+
+    init(_ line: String) { lines = [line] }
+    init(lines: [String], help: (title: String, url: URL)? = nil) { self.lines = lines; self.help = help }
+
+    static func == (lhs: MenuNotice, rhs: MenuNotice) -> Bool {
+        lhs.lines == rhs.lines && lhs.help?.title == rhs.help?.title && lhs.help?.url == rhs.help?.url
+    }
+}
+
+/// Where the help page for a crowded menu bar lives.
+let crowdedHelpURL = URL(string: "https://pressware.co/apps/drawer/menu-bar-full.html")!
+
+/// The explanation for `.crowded`: what's wrong, what to do, and where to read more.
+func crowdedNotice() -> MenuNotice {
+    MenuNotice(
+        lines: [
+            String(localized: "Not Enough Room in the Menu Bar"),
+            String(localized: "Quit Some Apps, Then Try Again"),
+        ],
+        help: (String(localized: "Why Can't I Close the Drawer…"), crowdedHelpURL)
+    )
+}
+
+/// Whether a refused close also beeps. A crowded bar is explained in the menu, so a beep
+/// on top would only be noise; the other refusals keep it.
+func shouldBeepOnRefusal(_ refusal: CloseRefusal) -> Bool {
+    refusal != .crowded
+}
+
 /// Which display's menu bar to read the drawer from. The first display where both
 /// brackets are clear wins and is trusted; otherwise the first one with the wall is
 /// returned untrusted (its layout may be stacked); otherwise nil.

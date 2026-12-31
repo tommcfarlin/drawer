@@ -82,7 +82,7 @@ final class StatusBarController: NSObject {
     /// When the drawer last opened, so a close right after can look again for the brackets.
     private var lastOpenedAt: Date?
     /// Why the last close was refused, for the menu that explains it.
-    private var refusalNotice: String?
+    private var refusalNotice: MenuNotice?
     /// Whether the close being applied came from a read with both brackets clear. Set by
     /// `finishChange`; false for any path that didn't read the menu bar.
     private var closeIsTrusted = false
@@ -421,12 +421,12 @@ final class StatusBarController: NSObject {
                 refusalNotice = Self.misplacedHandleNotice
             case .crowded:
                 Self.log.notice("Refused to close: a bracket is stacked under other icons (the menu bar is too full)")
-                refusalNotice = Self.crowdedNotice
+                refusalNotice = crowdedNotice()
             case .notFound:
                 Self.log.notice("Refused to close: couldn't find the handle or the wall in the menu bar")
                 refusalNotice = Self.slotsNotFoundNotice
             }
-            if userInitiated { NSSound.beep() }
+            if userInitiated, shouldBeepOnRefusal(refusal) { NSSound.beep() }
             return false
         }
         if allowlistMenuBar, newState == .closed {
@@ -483,19 +483,23 @@ final class StatusBarController: NSObject {
 
     private static let helpURL = URL(string: "https://github.com/tommcfarlin/drawer#setup")!
 
+    /// Opens the page a refusal notice points to.
+    @objc private func openNoticeHelp(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) }
+    }
+
     @objc private func showHelp() {
         NSWorkspace.shared.open(Self.helpURL)
     }
 
-    private static let menuBarFullNotice = String(localized: "The Menu Bar Is Too Full to Close the Drawer")
-    private static let misplacedHandleNotice = String(localized: "Move [ to the Left of ] to Use the Drawer")
-    private static let crowdedNotice = String(localized: "Make Room in the Menu Bar, Then Close the Drawer Again")
-    private static let slotsNotFoundNotice = String(localized: "Can't Find the Drawer in the Menu Bar")
-    private static let accessibilityNotice = String(localized: "Allow Drawer in Accessibility Settings to Close the Drawer")
-    private static let unavailableNotice = String(localized: "This Version of macOS Can't Hide Menu Bar Icons")
+    private static let menuBarFullNotice = MenuNotice(String(localized: "The Menu Bar Is Too Full to Close the Drawer"))
+    private static let misplacedHandleNotice = MenuNotice(String(localized: "Move [ to the Left of ] to Use the Drawer"))
+    private static let slotsNotFoundNotice = MenuNotice(String(localized: "Can't Find the Drawer in the Menu Bar"))
+    private static let accessibilityNotice = MenuNotice(String(localized: "Allow Drawer in Accessibility Settings to Close the Drawer"))
+    private static let unavailableNotice = MenuNotice(String(localized: "This Version of macOS Can't Hide Menu Bar Icons"))
 
     /// Attach the menu only while it's open so a plain left-click keeps toggling.
-    private func showMenu(from item: NSStatusItem, notice: String? = nil) {
+    private func showMenu(from item: NSStatusItem, notice: MenuNotice? = nil) {
         item.menu = makeMenu(notice: notice)
         item.button?.performClick(nil)
         item.menu = nil
@@ -504,17 +508,23 @@ final class StatusBarController: NSObject {
     /// Built each time it opens so its contents can reflect the current state.
     /// A notice, if given, appears first as a dimmed, unclickable line; otherwise the
     /// notch hint does, when there is one.
-    private func makeMenu(notice: String?) -> NSMenu {
+    private func makeMenu(notice: MenuNotice?) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
         // A refused or failed close takes priority over the notch hint.
-        let lines = notice.map { [$0] } ?? currentHint()
+        let lines = notice?.lines ?? currentHint()
         if !lines.isEmpty {
             for text in lines {
                 let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
                 line.isEnabled = false
                 menu.addItem(line)
+            }
+            if let help = notice?.help {
+                let item = NSMenuItem(title: help.title, action: #selector(openNoticeHelp(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = help.url
+                menu.addItem(item)
             }
             menu.addItem(.separator())
         }
